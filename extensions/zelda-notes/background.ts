@@ -1,10 +1,13 @@
 /// <reference types="chrome" />
+import type { PlayerPosition, PlayerUpdate } from '../../src/domain/notes-player'
 import type { NotesErrorCode, NotesReply, NotesRequest, NotesStatus } from '../../src/domain/zelda-notes-protocol'
 import type { AccountSession, PendingLogin } from './auth'
+import { playerChannel, playerCommand } from '../../src/domain/notes-player'
 import { readZeldaNotesPage } from '../../src/domain/zelda-notes-page'
 import { notesChannel, NotesConnectionError, notesErrors, notesRequestSchema } from '../../src/domain/zelda-notes-protocol'
 import { accountCallback, createLogin, createNintendoClient, notesOrigin, readLoginCallback } from './auth'
 import { allowedWebsite } from './origins'
+import { MapStreamError, streamPlayer } from './player-stream'
 
 declare const __NXAPI_CLIENT_ID__: string
 const clientId = __NXAPI_CLIENT_ID__
@@ -16,6 +19,7 @@ let active: AbortController | undefined
 let revision = 0
 let acceptingCallback = false
 let handlingRequest = false
+let tracking: { accountId: string, stop: () => void } | undefined
 let accountWrites = Promise.resolve()
 
 function updateAccounts(work: () => Promise<void>) {
@@ -58,11 +62,13 @@ async function status(): Promise<NotesStatus> {
   return { configured: !!clientId, authenticated: accounts.length > 0, accounts, authenticating, ...(error && notesErrors.includes(error) ? { error } : {}) }
 }
 
-async function handle(request: NotesRequest) {
+async function handle(request: NotesRequest, position?: (fix?: PlayerPosition) => void) {
   const current = revision
   await ready
   if (request.command === 'status')
     return status()
+  if (request.command !== 'read-progress' || request.accountId !== tracking?.accountId)
+    tracking?.stop()
   if (request.command === 'logout') {
     revision++
     active?.abort()
@@ -145,13 +151,18 @@ async function handle(request: NotesRequest) {
     const game = request.game ?? 'botw'
     let snapshot
     try {
-      snapshot = readZeldaNotesPage(await client.readPage(game), game)
+      snapshot = readZeldaNotesPage(await client.readPage(game), game, position)
     }
     catch (error) {
       if (errorCode(error) !== 'notes-unavailable')
         throw error
       await renew()
-      snapshot = readZeldaNotesPage(await client.readPage(game), game)
+      snapshot = readZeldaNotesPage(await client.readPage(game), game, position)
+    }
+    if (game === 'totk' && !position) {
+      const count = await client.readShrineClears()
+      if (count !== undefined)
+        snapshot.shrineClears = count
     }
     if (revision !== current)
       throw new NotesConnectionError('login-cancelled')
@@ -165,6 +176,118 @@ async function handle(request: NotesRequest) {
       active = undefined
   }
 }
+
+/**
+ * A visible tab owns one read-only tracking session. The account and
+ * cookie binding are checked before forwarding any positions to that tab.
+ */
+chrome.runtime.onConnect.addListener((port) => {
+  const sender = port.sender
+  if (port.name !== playerChannel || sender?.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab?.url || !allowedWebsite(sender.tab.url)) {
+    port.disconnect()
+    return
+  }
+  const owner = new AbortController()
+  const { signal } = owner
+  let started = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let lease = setTimeout(stop, 45_000)
+  function stop() {
+    if (signal.aborted)
+      return
+    owner.abort()
+    clearTimeout(lease)
+    clearTimeout(timer)
+    if (tracking?.stop === stop)
+      tracking = undefined
+    port.disconnect()
+  }
+  function send(update: PlayerUpdate) {
+    if (!signal.aborted)
+      port.postMessage(update)
+  }
+  port.onDisconnect.addListener(stop)
+  port.onMessage.addListener((value) => {
+    if (started && value === 'visible') {
+      clearTimeout(lease)
+      lease = setTimeout(stop, 45_000)
+      return
+    }
+    const command = playerCommand.safeParse(value)
+    if (started || !command.success || command.data.action !== 'start' || handlingRequest || tracking)
+      return stop()
+    started = true
+    const { accountId, id } = command.data
+    tracking = { accountId, stop }
+    send({ status: 'connecting' })
+    void run(accountId, id).catch(stop)
+  })
+
+  async function run(accountId: string, id: string) {
+    const current = revision
+    const key = sessionKey(accountId)
+    let diagnostic: string | undefined
+    async function bound() {
+      const saved = await chrome.storage.local.get(key)
+      const session = saved[key] as AccountSession | undefined
+      const cookie = await chrome.cookies.get({ url: notesOrigin, name: 'a5_token' })
+      return !!cookie && session?.id === accountId && session.notesCookieHash === await cookieHash(cookie.value) && current === revision
+    }
+    async function snapshot() {
+      let point: PlayerPosition | undefined
+      if (handlingRequest || signal.aborted)
+        return false
+      handlingRequest = true
+      try {
+        await handle({ channel: notesChannel, direction: 'request', command: 'read-progress', accountId, game: 'totk', id }, (fix) => {
+          point = fix
+        })
+      }
+      finally {
+        handlingRequest = false
+      }
+      if (point)
+        send({ status: 'snapshot', position: point, diagnostic })
+      return point
+    }
+    const initial = await snapshot()
+    if (signal.aborted)
+      return
+    if (!initial)
+      send({ status: 'offline' })
+    let last = initial || undefined
+    try {
+      await streamPlayer({
+        signal,
+        bound,
+        report(position) {
+          last = position
+          send({ status: 'live', position })
+        },
+      })
+    }
+    catch (error) {
+      diagnostic = error instanceof MapStreamError ? error.diagnostic : 'EVENT-DATA'
+    }
+    if (signal.aborted || !await bound())
+      return stop()
+    diagnostic ??= 'EVENT-CLOSED'
+    if (last)
+      send({ status: 'snapshot', position: last, diagnostic })
+    else
+      send({ status: 'unavailable', diagnostic })
+    // Never label guide reads as live, and never merge progress on a timer.
+    const poll = async () => {
+      if (signal.aborted || !await bound())
+        return stop()
+      if (!handlingRequest && !await snapshot())
+        send({ status: 'offline', diagnostic })
+      if (!signal.aborted)
+        timer = setTimeout(() => void poll().catch(stop), 30_000)
+    }
+    timer = setTimeout(() => void poll().catch(stop), 30_000)
+  }
+})
 
 async function callback(details: { url: string, tabId: number, frameId: number }) {
   if (details.frameId !== 0 || !details.url.startsWith(accountCallback) || acceptingCallback)

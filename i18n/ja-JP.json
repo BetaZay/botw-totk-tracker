@@ -139,6 +139,10 @@
     "search": "探索記録を検索",
     "search-placeholder": "場所やアイテムを検索…",
     "show-completed": "完了済みを表示",
+    "shrines-found": "発見",
+    "shrines-cleared": "クリア",
+    "shrines-local": "ローカル",
+    "shrines-notes-hint": "ZELDA NOTES の祠クリア数は合計 {count} です。個別のクリア状況はセーブデータと手動の記録に基づきます。",
     "tab": "探索",
     "views": "探索ビュー"
   },
@@ -412,6 +416,23 @@
     "language": "言語",
     "show-results": "{count} 件を表示",
     "back-to-list": "リストに戻る"
+  },
+  "player": {
+    "title": "プレイヤーの位置",
+    "off": "位置を追跡",
+    "connecting": "位置を取得中…",
+    "live": "現在地",
+    "snapshot": "最後に確認した位置",
+    "stale": "位置情報の更新が遅れています",
+    "unavailable": "現在地を取得できません",
+    "offline": "ゲームの接続待ち",
+    "update": "Zelda Notes 拡張機能を更新または再読み込みしてください。",
+    "error": "位置情報を読み込めません",
+    "center": "プレイヤーを地図の中央に表示",
+    "follow": "プレイヤーを追尾",
+    "stop": "追跡を停止",
+    "retry": "追跡を再試行",
+    "received": "{time} に受信"
   },
   "path": {
     "fast": "速い",

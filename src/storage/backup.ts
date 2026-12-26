@@ -67,7 +67,7 @@ export async function readBackupFile(file: File) {
 
 export async function exportBackup(profileId?: string) {
   return db.transaction('r', [db.profiles, db.annotations, db.views], async () => {
-    const profiles = (profileId ? await db.profiles.where('id').equals(profileId).toArray() : await db.profiles.toArray()).map(({ zeldaNotesAccountId: _account, zeldaNotesSyncedAt: _synced, ...profile }) => ({ ...profile, snapshot: profile.snapshot && collectionSnapshot(profile.snapshot) }))
+    const profiles = (profileId ? await db.profiles.where('id').equals(profileId).toArray() : await db.profiles.toArray()).map(({ zeldaNotesAccountId: _account, zeldaNotesSyncedAt: _synced, zeldaNotesShrineClears: _shrineClears, ...profile }) => ({ ...profile, snapshot: profile.snapshot && collectionSnapshot(profile.snapshot) }))
     return {
       format: 'zelda-notes' as const,
       version: profiles.some(profile => !profile.snapshot) ? 3 as const : 2 as const,

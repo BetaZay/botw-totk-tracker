@@ -1,5 +1,7 @@
 import type { GameId } from './game'
+import type { PlayerPosition } from './notes-player'
 import type { ZeldaNotesFlag, ZeldaNotesSnapshot } from './zelda-notes'
+import { decodePosition } from './notes-player'
 import { flagSizes, parseZeldaNotesSnapshot, validFlagLength } from './zelda-notes'
 
 const limit = 8 * 1024 * 1024
@@ -7,7 +9,7 @@ const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 /** Decode data rows only. Never evaluate scripts from the authenticated page. */
-export function readZeldaNotesPage(html: string, game: GameId = 'botw'): ZeldaNotesSnapshot {
+export function readZeldaNotesPage(html: string, game: GameId = 'botw', position?: (value: PlayerPosition | undefined) => void): ZeldaNotesSnapshot {
   if (html.length > limit)
     throw new Error('invalid-progress')
   const chunks: Uint8Array[] = []
@@ -112,7 +114,10 @@ export function readZeldaNotesPage(html: string, game: GameId = 'botw'): ZeldaNo
   if (game === 'totk' && !flags.korokCarry)
     throw new Error('invalid-progress')
   try {
-    return parseZeldaNotesSnapshot({ schemaVersion: 1, game, mode: 'unknown', flags })
+    const snapshot = parseZeldaNotesSnapshot({ schemaVersion: 1, game, mode: 'unknown', flags })
+    if (game === 'totk' && position)
+      position(decodePosition(found[0].playerPos))
+    return snapshot
   }
   catch { throw new Error('invalid-progress') }
 }

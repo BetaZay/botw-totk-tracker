@@ -18,6 +18,7 @@ export interface SaveProfile {
   heroPath?: HeroPath
   zeldaNotesAccountId?: string
   zeldaNotesSyncedAt?: string
+  zeldaNotesShrineClears?: number
 }
 export interface ProfileView {
   profileId: string
@@ -229,6 +230,7 @@ export function saveProfile(snapshot: GameSnapshot, name: string, id?: string, m
       heroPath,
       ...(existing?.zeldaNotesAccountId ? { zeldaNotesAccountId: existing.zeldaNotesAccountId } : {}),
       ...(existing?.zeldaNotesSyncedAt ? { zeldaNotesSyncedAt: existing.zeldaNotesSyncedAt } : {}),
+      ...(existing?.zeldaNotesShrineClears !== undefined ? { zeldaNotesShrineClears: existing.zeldaNotesShrineClears } : {}),
     } satisfies SaveProfile
     await db.profiles.put(profile)
     return profile
@@ -247,7 +249,7 @@ export async function setProfileNotesAccount(id: string, accountId?: string) {
     if (!existing)
       throw new AppError('error.profile-missing')
     if (existing.zeldaNotesAccountId !== nextAccountId)
-      await db.profiles.update(id, { zeldaNotesAccountId: nextAccountId, zeldaNotesSyncedAt: undefined })
+      await db.profiles.update(id, { zeldaNotesAccountId: nextAccountId, zeldaNotesSyncedAt: undefined, zeldaNotesShrineClears: undefined })
   })
 }
 

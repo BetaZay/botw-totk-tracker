@@ -1,11 +1,12 @@
 import type { AccountSession } from '../extensions/zelda-notes/auth'
 import type { NotesReply } from '@/domain/zelda-notes-protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { playerChannel } from '@/domain/notes-player'
 import { notesChannel } from '@/domain/zelda-notes-protocol'
 import { accountCallback } from '../extensions/zelda-notes/auth'
 import manifest from '../extensions/zelda-notes/manifest.json'
 
-const client = vi.hoisted(() => ({ exchangeCode: vi.fn(), openNotes: vi.fn(), readPage: vi.fn() }))
+const client = vi.hoisted(() => ({ exchangeCode: vi.fn(), openNotes: vi.fn(), readPage: vi.fn(), readShrineClears: vi.fn() }))
 vi.mock('../extensions/zelda-notes/auth', async original => ({
   ...await original<typeof import('../extensions/zelda-notes/auth')>(),
   createNintendoClient: () => client,
@@ -35,6 +36,7 @@ async function background() {
     cookie = { name: 'a5_token', value, path: '/', storeId: '0' }
   }
   let receive!: (request: unknown, sender: unknown, respond: (reply: NotesReply) => void) => boolean
+  let connect!: (port: unknown) => void
   let navigate!: (details: { url: string, tabId: number, frameId: number }) => void
   const removeTab = vi.fn(async () => {})
   let install!: (details: { reason: string }) => Promise<void>
@@ -46,6 +48,7 @@ async function background() {
     cookies: { get: vi.fn(async () => structuredClone(cookie)), remove: vi.fn(async () => { cookie = null }) },
     runtime: {
       id: 'our-extension',
+      onConnect: { addListener: (listener: typeof connect) => { connect = listener } },
       getManifest: () => manifest,
       onInstalled: { addListener: (listener: typeof install) => { install = listener } },
       onMessage: { addListener: (listener: typeof receive) => { receive = listener } },
@@ -79,7 +82,7 @@ async function background() {
     await vi.waitFor(() => expect(transient.data['zelda-notes:pending-login']).toBeUndefined())
     await new Promise(resolve => setTimeout(resolve, 0))
   }
-  return { local, transient, request, signIn, setCookie, cookie: () => cookie, removeTab, receive, sender, install, query, executeScript }
+  return { local, transient, request, signIn, setCookie, cookie: () => cookie, removeTab, receive, sender, install, query, executeScript, connect }
 }
 beforeEach(() => {
   vi.resetModules()
@@ -107,14 +110,57 @@ describe('extension detection in existing tabs', () => {
 })
 
 describe('multi-account extension sessions', () => {
+  it('limits tracking to one bound tracker and stops it on logout', async () => {
+    const app = await background()
+    const accountId = 'account-a'
+    app.local.data[sessionKey(accountId)] = session(accountId)
+    const zeros = (length: number) => Array.from<number>({ length }).fill(0)
+    const flags = { location: zeros(200), hiddenKorok: zeros(100), korokCarry: zeros(16), enemyDefeated: zeros(36), playerPos: { position: [2, 1, 3], layer: 'Ground' } }
+    const row = `1:${JSON.stringify({ completeFlagType: flags })}\n`
+    client.readPage.mockResolvedValueOnce(`<script>self.__next_f.push(${JSON.stringify([1, row])})</script>`)
+    const fetch = vi.fn(async () => new Response('test message', { status: 503 }))
+    vi.stubGlobal('fetch', fetch)
+    let message!: (value: unknown) => void
+    const port = {
+      name: playerChannel,
+      sender: app.sender,
+      onMessage: { addListener: (fn: typeof message) => { message = fn } },
+      onDisconnect: { addListener: vi.fn() },
+      postMessage: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    const invalid = vi.fn()
+    app.connect({ ...port, sender: { ...app.sender, frameId: 1 }, disconnect: invalid })
+    expect(invalid).toHaveBeenCalledOnce()
+    app.connect(port)
+    const start = { action: 'start', channel: playerChannel, accountId, id: crypto.randomUUID() }
+    message(start)
+    await vi.waitFor(() => expect(port.postMessage).toHaveBeenLastCalledWith({
+      status: 'snapshot',
+      position: { point: [2, 3], altitude: 1, layer: 'surface', receivedAt: expect.any(Number), heading: undefined },
+      diagnostic: 'SSE-503',
+    }))
+    expect(client.readShrineClears).not.toHaveBeenCalled()
+    expect(JSON.stringify(port.postMessage.mock.calls)).not.toMatch(/private-token|test message|hiddenKorok|account-a/)
+    const duplicate = vi.fn()
+    app.connect({ ...port, disconnect: duplicate })
+    message(start)
+    expect(duplicate).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(port.disconnect).not.toHaveBeenCalled()
+    await app.request('logout', { accountId })
+    expect(port.disconnect).toHaveBeenCalledOnce()
+  })
+
   it('keeps the selected game on a retry and never returns another game as TOTK', async () => {
     const app = await background()
     app.local.data[sessionKey('account-a')] = session('account-a')
     const flags = { location: Array.from<number>({ length: 200 }).fill(0), hiddenKorok: Array.from<number>({ length: 100 }).fill(0), korokCarry: Array.from<number>({ length: 16 }).fill(0), enemyDefeated: Array.from<number>({ length: 36 }).fill(0) }
     const html = `<script>self.__next_f.push(${JSON.stringify([1, `1:${JSON.stringify({ completeFlagType: flags })}\n`])})</script>`
     client.readPage.mockResolvedValueOnce('<html></html>').mockResolvedValueOnce(html)
+    client.readShrineClears.mockResolvedValueOnce(32)
     const options = { accountId: 'account-a', game: 'totk' }
-    expect(await app.request('read-progress', options)).toMatchObject({ ok: true, data: { game: 'totk', flags } })
+    expect(await app.request('read-progress', options)).toMatchObject({ ok: true, data: { game: 'totk', flags, shrineClears: 32 } })
     expect(client.readPage.mock.calls).toEqual([['totk'], ['totk']])
     expect(await app.request('read-progress', options)).toMatchObject({ ok: false, error: 'invalid-progress' })
     expect(await app.request('read-progress', { accountId: options.accountId })).toMatchObject({ ok: true, data: { game: 'botw' } })

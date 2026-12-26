@@ -44,9 +44,11 @@ The mapping uses the fixed deployment recorded in the source manifest. Future of
 ## Tears of the Kingdom
 
 The [public TOTK schema](https://github.com/Bentheminernz/zelda-notes-types/blob/079e33f690a09449e0d3d8b9c8eae2efc7d8ce2c/src/types/TotkCompleteGuide.ts)
-describes a separate set of progress fields. The extension requests the selected
-game's complete guide only on explicit sync. The website receives only the
-supported byte arrays. It discards player position and account-specific page data.
+describes a separate set of progress fields. Explicit sync reads supported
+progress flags from the selected game's complete guide and can also retrieve
+a shrine clearance total from the TOTK profile. The progress snapshot excludes
+player coordinates. [Track position](zelda-notes-extension.md#track-position)
+reads positions separately and never writes checklist marks.
 
 The decoder requires `location`, `hiddenKorok`, `korokCarry` and `enemyDefeated`.
 Each supported field that is present must cover its highest published bit index.
@@ -68,3 +70,41 @@ isolated coordinate matches by category and layer. Alternate markers may share
 one progress bit. A point cannot be assigned to two different bits. Unverified
 markers retain their reason in `public/zelda-notes/totk.json`. No account is
 needed to build or test these mappings.
+
+## TOTK shrine counts
+
+The **Shrines** tile in Explore shows separate measures of progress.
+
+| Label   | Source and meaning                                                                                                                                               |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Found   | Discovered shrines, including every shrine the local profile marks as cleared. A visit from Zelda Notes counts once even when a shrine has multiple map markers. |
+| Cleared | Zelda Notes' total for the whole world when available. In regional views or without a Notes total, this counts local clears.                                     |
+| Local   | Individual clears from an imported save or manual marks. This extra row appears alongside the world total from Zelda Notes.                                      |
+
+Selecting a tower region scopes **Found** and **Cleared** to that region and
+the selected layer. In the all-regions view the counts cover all 152 shrines.
+The two clearance counts can differ. The [published profile format](https://github.com/Bentheminernz/zelda-notes-types/blob/079e33f690a09449e0d3d8b9c8eae2efc7d8ce2c/src/types/TotkProfile.ts)
+provides an aggregate, `dungeonClearCount`. It cannot identify which individual
+shrines were cleared. The tracker never assigns this total to specific shrines.
+
+The extension accepts a single unambiguous profile total from 0 through 152.
+When present, the TOTK snapshot carries it in the optional `shrineClears` field.
+If the next successful sync lacks a valid count, the tracker removes the old
+total. Changing the linked account also clears it. Profile backups exclude
+the account link, sync timestamp and Notes total. Individual saved progress
+and discovery annotations remain eligible for backup.
+
+## TOTK position data
+
+When the user starts tracking, the extension can read the guide's optional
+`playerPos` for a last known position. Only a valid position event from the
+active game session can produce a live marker. The tracker projects the X/Z
+plane onto the map and displays X, negative Z and altitude. It uses the reported
+map layer when present. For snapshots without an explicit layer, it estimates
+the layer from altitude, so positions near layer boundaries may appear on the
+wrong map. The arrow uses a supplied heading when available. Without a heading
+the marker is a dot.
+
+These formats come from public community references. Tests with representative
+data cannot establish live update availability, refresh rates or accuracy for
+an actual console session.

@@ -71,13 +71,14 @@ describe('portable backups', () => {
   it('keeps TOTK account links and sync times out of portable backups', async () => {
     const original = await createProfile('totk', 'Local')
     await setProfileNotesAccount(original.id, 'local-account')
-    await db.profiles.update(original.id, { zeldaNotesSyncedAt: original.updatedAt })
+    await db.profiles.update(original.id, { zeldaNotesSyncedAt: original.updatedAt, zeldaNotesShrineClears: 123 })
     const backup = await exportBackup(original.id)
     expect(backup.profiles[0]).not.toHaveProperty('zeldaNotesAccountId')
     expect(backup.profiles[0]).not.toHaveProperty('zeldaNotesSyncedAt')
+    expect(backup.profiles[0]).not.toHaveProperty('zeldaNotesShrineClears')
     const [restored] = await restoreBackup(backup)
     expect((await db.profiles.get(restored!))?.zeldaNotesAccountId).toBeUndefined()
-    expect(await db.profiles.get(original.id)).toMatchObject({ zeldaNotesAccountId: 'local-account', zeldaNotesSyncedAt: original.updatedAt })
+    expect(await db.profiles.get(original.id)).toMatchObject({ zeldaNotesAccountId: 'local-account', zeldaNotesSyncedAt: original.updatedAt, zeldaNotesShrineClears: 123 })
   })
 
   it('creates independent copies with the exact original name, including an 80-character name', async () => {

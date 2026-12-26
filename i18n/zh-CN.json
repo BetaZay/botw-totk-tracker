@@ -139,6 +139,10 @@
     "search": "搜索探索记录",
     "search-placeholder": "搜索地点或物品…",
     "show-completed": "显示已完成",
+    "shrines-found": "已发现",
+    "shrines-cleared": "已通关",
+    "shrines-local": "本地",
+    "shrines-notes-hint": "ZELDA NOTES 显示共通关 {count} 座神庙。具体通关了哪些神庙只能通过本地存档和手动标记确认。",
     "tab": "探索",
     "views": "探索视图"
   },
@@ -412,6 +416,23 @@
     "language": "语言",
     "show-results": "查看 {count} 个点位",
     "back-to-list": "返回清单"
+  },
+  "player": {
+    "title": "玩家位置",
+    "off": "追踪位置",
+    "connecting": "正在获取位置…",
+    "live": "实时位置",
+    "snapshot": "上次记录的位置",
+    "stale": "位置更新延迟",
+    "unavailable": "暂时无法获取实时位置",
+    "offline": "等待游戏连接",
+    "update": "请更新或重新加载 Zelda Notes 扩展。",
+    "error": "无法读取位置",
+    "center": "将玩家移至地图中心",
+    "follow": "跟随玩家",
+    "stop": "停止追踪",
+    "retry": "重新追踪",
+    "received": "接收时间：{time}"
   },
   "path": {
     "fast": "快速",

@@ -51,6 +51,7 @@ const botwSnapshot = z.object({
 const totkSnapshot = botwSnapshot.extend({
   game: z.literal('totk'),
   mode: z.enum(['normal', 'unknown']).default('unknown'),
+  shrineClears: z.number().int().min(0).max(152).optional(),
   flags: z.object(Object.fromEntries(Object.keys(totkFlagMinimumBytes).map(key => [key, bytes.optional()]))).strict(),
 })
 const snapshotSchema = z.discriminatedUnion('game', [botwSnapshot, totkSnapshot])
@@ -60,6 +61,7 @@ export interface ZeldaNotesSnapshot {
   game: GameId
   mode: GameMode
   updatedAt?: string
+  shrineClears?: number
   flags: Partial<Record<ZeldaNotesFlag, number[]>>
 }
 

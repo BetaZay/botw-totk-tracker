@@ -186,12 +186,14 @@ describe('sync orchestration', () => {
     flags.location[1] = 128
     vi.mocked(loadZeldaNotesMapping).mockResolvedValueOnce(totk)
     vi.mocked(loadCatalog).mockResolvedValueOnce(points)
-    bridge.readProgress.mockResolvedValueOnce({ schemaVersion: 1, game: 'totk', mode: 'unknown', flags })
+    bridge.readProgress.mockResolvedValueOnce({ schemaVersion: 1, game: 'totk', mode: 'unknown', flags, shrineClears: 123 })
     const notes = createZeldaNotesSync()
     await db.annotations.put({ profileId: profile.id, pointId: 'hidden', updatedAt: new Date().toISOString(), status: 'complete' })
     expect(await notes.syncProfile(profile.id, 'account-a')).toBe(false)
     expect(notes.pendingSync.value).toMatchObject({ game: 'totk', conflicts: [{ point: { id: 'hidden' } }] })
+    expect((await db.profiles.get(profile.id))?.zeldaNotesShrineClears).toBeUndefined()
     expect(await notes.confirmSync([])).toBe(true)
+    expect((await db.profiles.get(profile.id))?.zeldaNotesShrineClears).toBe(123)
     expect(bridge.readProgress).toHaveBeenCalledWith({ game: 'totk', accountId: 'account-a' })
     expect(loadZeldaNotesMapping).toHaveBeenCalledWith('totk')
     expect(loadCatalog).toHaveBeenCalledWith('totk', 'normal')
@@ -200,6 +202,12 @@ describe('sync orchestration', () => {
     const shrine = await db.annotations.get([profile.id, 'shrine'])
     expect(shrine?.discovered).toBe(true)
     expect(shrine?.status).toBeUndefined()
+    flags.hiddenKorok[12] = 8
+    vi.mocked(loadZeldaNotesMapping).mockResolvedValueOnce(totk)
+    vi.mocked(loadCatalog).mockResolvedValueOnce(points)
+    bridge.readProgress.mockResolvedValueOnce({ schemaVersion: 1, game: 'totk', mode: 'unknown', flags })
+    expect(await notes.syncProfile(profile.id, 'account-a')).toBe(true)
+    expect((await db.profiles.get(profile.id))?.zeldaNotesShrineClears).toBeUndefined()
   })
 
   it('never writes BOTW data to a TOTK profile linked to the same account', async () => {

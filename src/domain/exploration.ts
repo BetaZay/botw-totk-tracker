@@ -28,12 +28,16 @@ export function isExplorationRow({ point }: ProgressRow) {
   return !point.interior && !(point.category === 'location' && point.rule === 'manual')
 }
 
-export function categoryProgress(rows: ProgressRow[]) {
-  const counts = new Map<string, { done: number, total: number }>()
-  for (const { point, status } of trackableRows(rows)) {
+export function categoryProgress(rows: ProgressRow[], game?: GameId) {
+  const counts = new Map<string, { done: number, total: number, found?: number }>()
+  for (const row of trackableRows(rows)) {
+    const { point, status } = row
     const count = counts.get(point.category) ?? { done: 0, total: 0 }
     count.total++
     count.done += Number(status === 'complete')
+    // A cleared shrine was necessarily found, even without a separate visit flag.
+    if (game === 'totk' && point.category === 'shrine')
+      count.found = (count.found ?? 0) + Number(shrineState(row) !== 'undiscovered')
     counts.set(point.category, count)
   }
   return counts

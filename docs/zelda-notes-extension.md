@@ -1,13 +1,14 @@
 # Zelda Notes browser transport
 
-This development extension connects the website to each signed-in user's BOTW or TOTK
-Zelda Notes progress. Credentials stay in the extension. The website binds a local
-profile to an account and explicitly maps and merges its official progress.
-The extension has no popup or settings screen of its own.
+This development extension connects a local tracker profile to a Nintendo account.
+Use the website to sync BOTW or TOTK progress, or opt into experimental TOTK
+position tracking on the desktop map. The extension has no popup or settings
+screen of its own. Read the [authentication helper disclosure](#authentication-helper-disclosure)
+before signing in.
 
 ## Sync Tears of the Kingdom
 
-Use this fork of the website and extension version 0.2.0 together. The original
+Use this fork of the website and extension version 0.3.1 together. The original
 website requests only BOTW progress. For local use, install the locked dependencies
 with `pnpm install --frozen-lockfile`, build the extension as described below, and
 run `pnpm dev`. Open the localhost address printed by Vite in desktop Chrome.
@@ -18,10 +19,54 @@ run `pnpm dev`. Open the localhost address printed by Vite in desktop Chrome.
 4. Use the header sync control. Review any conflicts before applying changes.
    The default choice keeps your local progress.
 
-TOTK support is experimental. Tests use synthetic pages and the public marker
-catalog. A live Nintendo account has not been used for verification. Sync reads
-a single progress snapshot and does not provide a live position feed.
-See [supported progress and limits](zelda-notes.md#tears-of-the-kingdom).
+Sync reads one progress snapshot and, when available, the profile's total
+number of cleared shrines. See [supported progress and limits](zelda-notes.md#tears-of-the-kingdom).
+Sync and position tracking are independent. In a linked-account test, progress,
+shrine discovery and the shrine total all loaded. Moving and saving changed
+the reported position. The event stream opened, but the session start request
+returned HTTP 500 (`START-500`). Continuous movement remains unverified.
+
+## Track position
+
+1. Select a linked TOTK profile in desktop Chrome. Open the map and keep the
+   tab visible while playing on the connected console.
+2. Select **Track position**. The tracker first looks for a position in the
+   most recent guide snapshot, then tries to receive position updates from
+   the game. Starting a session leaves your checklist and sync timestamp alone.
+3. **Center on player** moves the map once. **Follow player** keeps the marker
+   centered and switches between Sky, Surface and Depths as updates arrive.
+   Moving or zooming the map releases the camera. The marker appears only on
+   its own layer. Opening point details or playing Hero’s Path turns off
+   automatic centering. Select **Follow player** to turn it on again.
+4. Select **Stop tracking** to remove the marker. Hiding the tab, leaving the
+   map or changing the linked account also stops tracking. Start it again
+   when you return. Only one tracking session can run at a time.
+
+| Status                                       | What it means                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Live position                                | The extension has received a valid game position event.                                   |
+| Last known position                          | The guide supplied a saved position, or the event stream ended. This position may be old. |
+| Updates delayed                              | No new live event has arrived for 15 seconds. The last marker can remain visible.         |
+| Waiting for game / Live position unavailable | No current update is available. Check the game connection and the linked account.         |
+
+Hover over the coordinates for the time your browser received the position.
+That time does not establish when Link was there. If the event stream ends
+or cannot start, the extension can refresh the last known position from the
+guide every 30 seconds while tracking remains active. To try the live
+connection again, stop tracking and restart it. Reload the extension and
+the tracker tab if Chrome still has an older bridge loaded.
+
+If the live connection fails, a short code identifies the affected stage.
+`SSE` means opening the stream, `START` means starting the map session,
+`EVENT` means waiting for game updates and `ACK` means acknowledging one.
+A number is the HTTP response status. Other suffixes indicate an unexpected
+response (`DATA`), lost connection (`NETWORK`), timeout or closed stream.
+Only this code reaches the tracker. No raw service error is shared.
+
+The tracker keeps the position in memory for the current session. It does
+not record a path, merge collection progress in the background or add
+positions to backups. The unofficial integration relies on service behavior
+that can change. A working progress sync does not guarantee live positions.
 
 ## Build and load
 
@@ -37,14 +82,15 @@ has site access, then reload the page.
 The website's settings page offers this ZIP with a short purpose and installation
 description. Netlify and CI run `pnpm extension:build` before the website build,
 which copies `public/downloads/zelda-notes-extension.zip` into
-`dist/downloads/zelda-notes-extension.zip`. The archive is gitignored; ordinary
+`dist/downloads/zelda-notes-extension.zip`. Git ignores the archive. Ordinary
 `pnpm dev` and `pnpm build` do not generate it. Downloading it does not sign in or
 change progress.
 
 The website origins are restricted to
-`https://botw-totk-tracker.netlify.app` and HTTP development servers on `localhost`
-or `127.0.0.1` (including Vite's default and fallback ports). An unrelated site,
-subdomain or iframe cannot use the bridge.
+`https://botw-totk-tracker.netlify.app` and HTTP servers on `localhost`
+or `127.0.0.1` on any port. Other local apps on these hosts can also reach
+the bridge. Use trusted local sites while the extension is enabled. The
+bridge rejects subdomains and iframes.
 
 ## One-time project authentication configuration
 
@@ -64,7 +110,7 @@ or put this in the ignored local file
 The build can produce a transport-only artifact without a client ID, but its
 status reports `configured: false` and starting a new login fails with
 `client-not-configured`. Do not distribute that artifact as a working login.
-Configuration is a maintainer task; individual users do not register clients.
+The maintainer handles this configuration. Individual users do not register clients.
 
 ## Website API
 
@@ -81,51 +127,56 @@ const snapshot = await window.zeldaNotes.readProgress({ accountId: accounts[0].i
 await window.zeldaNotes.logout({ accountId: accounts[0].id })
 ```
 
-`login` starts the interactive flow; it does not wait for the user to finish.
+`login` returns once it starts the interactive sign-in flow.
 Status reports `configured`, `authenticated`, `authenticating`, an `accounts`
 list containing only stable Nintendo account IDs and nicknames, and an optional
-sanitized error code. Signing in upserts that account without removing the others;
-logout removes only the selected account and clears the shared Notes cookie.
+sanitized error code. Signing in adds or updates that account without removing
+the others. Logout removes only the selected account and clears the shared Notes cookie.
 Authorization attempts expire after ten minutes and are
 bound to their tab, random state, and PKCE verifier. Closing the tab cancels the
-attempt. Navigation events may be delivered more than once; a callback is
-consumed only once. If an account authorization expires, log in again.
+attempt. The extension consumes each callback once, even if it receives
+duplicate navigation events. If an account authorization expires, log in again.
 
 The optional `game` selector accepts only `botw` and `totk`. Omitting it keeps the
 existing BOTW behavior. The bridge rejects a reply for a different game. Every
 sync checks the profile, account, game and mapping again before writing.
 
+The position control uses a separate, user-activated connection in the
+visible top-level tab. `readProgress` does not start that connection.
+
+## Authentication helper disclosure
+
 Callers must explain the helper disclosure and obtain consent before passing
 `allowAuthenticationHelper: true`. The helper receives the Nintendo Account ID,
 short-lived account/service tokens, and encrypted Nintendo protocol messages.
 Nintendo passwords and the long-lived account session token are not sent to the
-helper. This dependency does not disappear merely because requests run in an
-extension. The helper is a third-party service; it is not operated by Nintendo
-or this project.
+helper. A third party independent of Nintendo and this project runs the helper.
 
-`readProgress` obtains the last server-synchronized snapshot; this is not a live
-console/SSE connection. It returns the existing `ZeldaNotesSnapshot` shape with
-mode `unknown`. The transport never writes local progress. Explicit website sync
-updates only comparable mapped points in the selected, linked profile,
-preserving its local save, hero path and unrelated manual marks. Completed quests
-can check their shared task records; incomplete quests never clear manual checks.
-Shrine visits update a separate discovery field without changing completion or
-chest marks. Discovered shrines use amber icons; completed shrines use blue.
-Sync checks current local progress before writing. Regressions in comparable records
-open a conflict dialog; all conflicts default to keeping local progress. Only selected
-entries adopt official records, and closing the dialog cancels the sync without
-changing progress or its sync timestamp. Shrine discovery and clearance remain
-distinct, and unfinished quests do not contradict accepted tasks. Confirmation
-rechecks current progress in the same transaction as the write.
+## Progress sync
 
-Syncing updates the profile's sync timestamp and refreshes the app only after the database transaction commits.
+`readProgress` returns a server-synchronized `ZeldaNotesSnapshot` with mode
+`unknown`. A TOTK snapshot may also contain `shrineClears`, an aggregate
+from the selected account's profile. The transport never writes local progress.
+When you sync, the website updates comparable points in the linked profile
+and preserves the local save, Hero’s Path and unrelated manual marks. Completed
+quests can check shared tasks. Unfinished quests leave manual marks alone.
+Shrine visits update discovery separately from clear status and chest marks.
+Discovered shrines use amber icons. Cleared shrines use blue.
+
+If Zelda Notes shows less progress than the local profile, the conflict dialog
+defaults to keeping local records. Choosing an undiscovered shrine over a
+locally cleared one also removes the local clear mark. Closing the dialog
+cancels the sync. On confirmation, the website rechecks local progress inside
+the database transaction and refreshes the app only after the write succeeds.
 
 ## Credential and transport boundaries
 
 Only the extension background owns account credentials. Storage access is
 restricted to trusted extension contexts. The browser's cookie jar owns the
-Notes cookie. The content script and website receive only validated progress or
-status/error responses. Requests cannot provide arbitrary URLs or credentials.
+Notes cookie. The content script and website receive validated progress,
+account status and error responses. During tracking, the extension also sends
+validated player positions and connection status. Requests cannot provide
+arbitrary URLs or credentials.
 Cookie/HTML/token contents are never logged or included in error messages.
 Each cookie fingerprint is bound to its account session. A cookie left by a
 different account triggers service authorization using the selected account's
@@ -134,12 +185,14 @@ in again clears the previous Notes cookie. Reload older development builds and
 sign in again to populate the new account-specific credential records.
 
 The decoder reads JSON and length-prefixed byte rows from the authenticated
-page's React Flight payload, without executing downloaded scripts. Missing,
-ambiguous, oversized or incompatible data fails closed; it is never interpreted
-as an empty playthrough. No progress is persisted by this transport.
+page's React Flight payload without executing downloaded scripts. If required
+progress data is missing, ambiguous, oversized or incompatible, the sync fails
+without replacing the profile. Missing optional position or shrine-total data
+does not invalidate an otherwise usable guide snapshot.
 
 ## Upstream references
 
+- [TOTK player updates and session event types](https://github.com/Bentheminernz/zelda-notes-types/blob/079e33f690a09449e0d3d8b9c8eae2efc7d8ce2c/src/types/ContinuousConnection.ts)
 - [nxapi authentication documentation](https://github.com/samuelthomas2774/nxapi#nxapi-auth-authentication)
 - [nxapi helper authentication API](https://github.com/samuelthomas2774/nxapi-znca-api/blob/docs/docs/api-auth.md)
 - [Chrome cross-origin requests](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)

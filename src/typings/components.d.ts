@@ -27,6 +27,7 @@ declare module 'vue' {
     MaterialBrowser: typeof import('./../components/material-browser.vue')['default']
     MaterialDetails: typeof import('./../components/material-details.vue')['default']
     MaterialMap: typeof import('./../components/material-map.vue')['default']
+    NotesPlayer: typeof import('./../components/notes-player.vue')['default']
     NotesSyncConflicts: typeof import('./../components/notes-sync-conflicts.vue')['default']
     NotesSyncPopover: typeof import('./../components/notes-sync-popover.vue')['default']
     PanelResize: typeof import('./../components/panel-resize.vue')['default']

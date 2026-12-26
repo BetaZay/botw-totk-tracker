@@ -22,6 +22,7 @@ import { db, defaultView, updateProfileView } from '@/storage/profiles'
 import CategoryPicker from './category-picker.vue'
 import ChestTypePicker from './chest-type-picker.vue'
 import HeroPathPlayer from './hero-path-player.vue'
+import NotesPlayer from './notes-player.vue'
 import PointDetail from './point-detail.vue'
 import RegionPicker from './region-picker.vue'
 
@@ -108,7 +109,7 @@ const mapRows = computed(() => {
 })
 const regionRows = computed(() => scopedRows.value.filter(row => (row.point.layer ?? 'surface') === view.value.layer))
 const localCategories = computed(() => new Set(regionRows.value.map(row => row.point.category)))
-const categoryProgress = computed(() => countProgress(tower.value ? regionRows.value : rows.value))
+const categoryProgress = computed(() => countProgress(tower.value ? regionRows.value : rows.value, props.game))
 const virtual = useMeasuredList(pointList, () => filtered.value, () => 65)
 const visibleRows = computed(() => virtual.indices.value.map(index => ({ row: filtered.value[index], index })))
 const current = computed(() => rows.value.find(r => r.point.id === selected.value))
@@ -122,6 +123,14 @@ const categoryItems = computed(() => categories.value.map((id) => {
     icon: categoryIcon(props.game, id),
     empty: !!tower.value && !localCategories.value.has(id),
     progress: count ? `${count.done.toLocaleString(currentLocale.value)} / ${count.total.toLocaleString(currentLocale.value)}` : tower.value && id !== 'landmark' ? '0 / 0' : '',
+    shrineProgress: count?.found === undefined
+      ? undefined
+      : {
+          found: count.found,
+          cleared: count.done,
+          total: count.total,
+          notes: tower.value ? undefined : props.profile?.zeldaNotesShrineClears,
+        },
     complete: Boolean(count && count.total > 0 && count.done === count.total),
   }
 }).sort((a, b) => Number(a.empty) - Number(b.empty)))
@@ -554,6 +563,12 @@ onBeforeUnmount(() => {
         </DialogContent>
       </DialogPortal>
     </DialogRoot>
+    <NotesPlayer
+      v-if="!compact && game === 'totk' && profile?.zeldaNotesAccountId"
+      :key="profile.zeldaNotesAccountId" :account-id="profile.zeldaNotesAccountId"
+      :active="active && mobilePage === 'map'" :busy="detailOpen || playing"
+      :layer="view.layer" :padding="focusPadding" @layer="view.layer = $event"
+    />
     <HeroPathPlayer
       v-if="controlsOpen && view.heroPathVisible && profile?.heroPath?.segments.length && active"
       :progress="progress" :playing="playing" :direction="direction" :speed="speed" :points-visible="pointsVisible"

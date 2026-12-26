@@ -37,7 +37,12 @@ export function applyZeldaNotesProgress(input: ZeldaNotesSyncInput, decision?: Z
       return { state: 'conflicts', profileName: profile.name, conflicts: plan.conflicts }
     await db.annotations.bulkDelete(plan.remove.map(id => [profile.id, id]))
     await db.annotations.bulkPut(plan.upsert)
-    await db.profiles.update(profile.id, { updatedAt: syncedAt, zeldaNotesSyncedAt: syncedAt })
+    await db.profiles.update(profile.id, {
+      updatedAt: syncedAt,
+      zeldaNotesSyncedAt: syncedAt,
+      // Never carry a stale profile total forward as a newly observed count.
+      ...(profile.game === 'totk' && { zeldaNotesShrineClears: input.snapshot.shrineClears }),
+    })
     return { state: 'synced', syncedAt }
   })
 }

@@ -1,4 +1,5 @@
 import type { GameId } from '../../src/domain/game'
+import { readTotkShrineClears } from '../../src/domain/zelda-notes-profile'
 import { NotesConnectionError } from '../../src/domain/zelda-notes-protocol'
 
 export const accountClient = '71b963c1b7b6d119'
@@ -246,30 +247,50 @@ export function createNintendoClient(clientId: string, signal?: AbortSignal, fet
 
   async function readPage(game: GameId = 'botw') {
     const response = await send(`${notesOrigin}/${game === 'totk' ? 'totk' : 'botw'}/complete-guide`, { credentials: 'include', headers: { Accept: 'text/html' } })
-    const reader = response.body?.getReader()
-    if (!reader)
-      throw new NotesConnectionError('notes-unavailable')
-    let size = 0
-    const parts: Uint8Array[] = []
-    try {
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done)
-          break
-        size += value.length
-        if (size > 8 * 1024 * 1024)
-          throw new NotesConnectionError('invalid-progress')
-        parts.push(value)
-      }
-    }
-    finally { await reader.cancel().catch(() => {}) }
-    const bytes = new Uint8Array(size)
-    let at = 0
-    for (const part of parts) {
-      bytes.set(part, at)
-      at += part.length
-    }
-    return new TextDecoder().decode(bytes)
+    return new TextDecoder().decode(await readBytes(response, 8 * 1024 * 1024))
   }
-  return { exchangeCode, openNotes, readPage }
+
+  async function readShrineClears(): Promise<number | undefined> {
+    try {
+      const response = await send(`${notesOrigin}/totk/profile`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'text/x-component', RSC: '1' },
+      })
+      return readTotkShrineClears(await readBytes(response, 2 * 1024 * 1024))
+    }
+    catch {
+      // This optional statistic must never prevent syncing valid guide flags.
+      return undefined
+    }
+  }
+
+  return { exchangeCode, openNotes, readPage, readShrineClears }
+}
+
+export async function readBytes(response: Response, limit: number) {
+  const reader = response.body?.getReader()
+  if (!reader)
+    throw new NotesConnectionError('notes-unavailable')
+  let size = 0
+  const parts: Uint8Array[] = []
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done)
+        break
+      size += value.length
+      if (size > limit)
+        throw new NotesConnectionError('invalid-progress')
+      parts.push(value)
+    }
+  }
+  finally { await reader.cancel().catch(() => {}) }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const part of parts) {
+    bytes.set(part, at)
+    at += part.length
+  }
+  return bytes
 }

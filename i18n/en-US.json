@@ -139,6 +139,10 @@
     "search": "Search exploration records",
     "search-placeholder": "Search places or items…",
     "show-completed": "Show completed",
+    "shrines-found": "Found",
+    "shrines-cleared": "Cleared",
+    "shrines-local": "Local",
+    "shrines-notes-hint": "The Zelda Notes total is {count}. Only local saves and manual marks identify which shrines were cleared.",
     "tab": "Explore",
     "views": "Exploration views"
   },
@@ -412,6 +416,23 @@
     "language": "Language",
     "show-results": "Show {count} places",
     "back-to-list": "Back to checklist"
+  },
+  "player": {
+    "title": "Player position",
+    "off": "Track position",
+    "connecting": "Finding player…",
+    "live": "Live position",
+    "snapshot": "Last known position",
+    "stale": "Updates delayed",
+    "unavailable": "Live position unavailable",
+    "offline": "Waiting for game",
+    "update": "Update or reload the Zelda Notes extension.",
+    "error": "Could not read position",
+    "center": "Center on player",
+    "follow": "Follow player",
+    "stop": "Stop tracking",
+    "retry": "Retry tracking",
+    "received": "Received at {time}"
   },
   "path": {
     "fast": "Fast",

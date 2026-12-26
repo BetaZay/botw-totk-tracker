@@ -21,14 +21,16 @@ describe('profile isolation', () => {
       await setProfileNotesAccount(profile.id, 'account-a')
       await db.profiles.update(profile.id, { zeldaNotesSyncedAt: profile.updatedAt })
     }
+    await db.profiles.update(totk.id, { zeldaNotesShrineClears: 0 })
 
     await setProfileNotesAccount(totk.id, ' account-a ')
     const imported = await saveProfile(snapshot({ game: 'totk' }), totk.name, totk.id)
-    expect(imported).toMatchObject({ zeldaNotesAccountId: 'account-a', zeldaNotesSyncedAt: totk.updatedAt })
+    expect(imported).toMatchObject({ zeldaNotesAccountId: 'account-a', zeldaNotesSyncedAt: totk.updatedAt, zeldaNotesShrineClears: 0 })
     await setProfileNotesAccount(totk.id, 'account-b')
     const changed = await db.profiles.get(totk.id)
     expect(changed).toMatchObject({ zeldaNotesAccountId: 'account-b', snapshot: imported.snapshot })
     expect(changed?.zeldaNotesSyncedAt).toBeUndefined()
+    expect(changed?.zeldaNotesShrineClears).toBeUndefined()
     await setProfileNotesAccount(totk.id)
     expect((await db.profiles.get(totk.id))?.zeldaNotesAccountId).toBeUndefined()
     expect(await db.profiles.get(botw.id)).toMatchObject({ zeldaNotesAccountId: 'account-a', zeldaNotesSyncedAt: botw.updatedAt })
