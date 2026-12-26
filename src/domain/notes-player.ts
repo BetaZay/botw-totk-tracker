@@ -15,7 +15,7 @@ const position = z.strictObject({
 export type PlayerPosition = z.infer<typeof position>
 // Only fixed stage names and HTTP codes can leave the worker. Never forward
 // server messages, URLs, request identifiers or account data.
-const diagnostic = z.string().regex(/^(?:SSE|START|ACK|EVENT)-(?:[1-5]\d\d|TIMEOUT|DATA|NETWORK|CLOSED)$/)
+const diagnostic = z.string().regex(/^(?:SSE|OPEN|START|SESSION|ACK|EVENT)-(?:[1-5]\d\d|TIMEOUT|DATA|NETWORK|CLOSED|REFUSED)$/)
 export const playerUpdate = z.union([
   z.strictObject({ status: z.literal('live'), position }),
   z.strictObject({ status: z.literal('snapshot'), position, diagnostic: diagnostic.optional() }),

@@ -8,7 +8,7 @@ before signing in.
 
 ## Sync Tears of the Kingdom
 
-Use this fork of the website and extension version 0.3.1 together. The original
+Use this fork of the website and extension version 0.3.2 together. The original
 website requests only BOTW progress. For local use, install the locked dependencies
 with `pnpm install --frozen-lockfile`, build the extension as described below, and
 run `pnpm dev`. Open the localhost address printed by Vite in desktop Chrome.
@@ -23,8 +23,9 @@ Sync reads one progress snapshot and, when available, the profile's total
 number of cleared shrines. See [supported progress and limits](zelda-notes.md#tears-of-the-kingdom).
 Sync and position tracking are independent. In a linked-account test, progress,
 shrine discovery and the shrine total all loaded. Moving and saving changed
-the reported position. The event stream opened, but the session start request
-returned HTTP 500 (`START-500`). Continuous movement remains unverified.
+the reported position. Version 0.3.1 reached the stream but received HTTP 500
+when requesting a map session. Version 0.3.2 waits for the server's explicit
+`open` message first. Continuous movement remains experimental.
 
 ## Track position
 
@@ -57,11 +58,23 @@ connection again, stop tracking and restart it. Reload the extension and
 the tracker tab if Chrome still has an older bridge loaded.
 
 If the live connection fails, a short code identifies the affected stage.
-`SSE` means opening the stream, `START` means starting the map session,
-`EVENT` means waiting for game updates and `ACK` means acknowledging one.
+The stages are listed in the order you may see them.
+
+| Stage     | What the extension is waiting for                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| `SSE`     | The service returns a readable event stream.                                                            |
+| `OPEN`    | A JSON open message confirms that the stream is ready. Until then the extension sends no start request. |
+| `START`   | The service accepts the map session request.                                                            |
+| `SESSION` | The game sends a start acknowledgement or the first usable position.                                    |
+| `EVENT`   | The game sends a new position.                                                                          |
+| `ACK`     | The service accepts acknowledgement of an event.                                                        |
+
 A number is the HTTP response status. Other suffixes indicate an unexpected
-response (`DATA`), lost connection (`NETWORK`), timeout or closed stream.
-Only this code reaches the tracker. No raw service error is shared.
+response (`DATA`), explicit negative result (`REFUSED`), lost connection
+(`NETWORK`), timeout or closed stream. A `START-500` in 0.3.2 means the
+server sent the open event and the subsequent request failed. It does not
+identify the cause of the HTTP error. Only this code reaches the tracker.
+No raw service error is shared.
 
 The tracker keeps the position in memory for the current session. It does
 not record a path, merge collection progress in the background or add
@@ -192,6 +205,7 @@ does not invalidate an otherwise usable guide snapshot.
 
 ## Upstream references
 
+- [Desktop client that waits for the service's open message](https://github.com/minimalhandle/Switch-Album-Sync/blob/3354b942ef0814b1781d6889958cb030fbc7ce58/src/zeldanotes.cpp)
 - [TOTK player updates and session event types](https://github.com/Bentheminernz/zelda-notes-types/blob/079e33f690a09449e0d3d8b9c8eae2efc7d8ce2c/src/types/ContinuousConnection.ts)
 - [nxapi authentication documentation](https://github.com/samuelthomas2774/nxapi#nxapi-auth-authentication)
 - [nxapi helper authentication API](https://github.com/samuelthomas2774/nxapi-znca-api/blob/docs/docs/api-auth.md)

@@ -18,6 +18,11 @@ const page = ['__PAGE__', {}, null, null]
 const section = (path: string, children: unknown[]) => [path, { children }, null, null, true]
 const router = encodeURIComponent(JSON.stringify(section('', section('totk', section(guide, page)))))
 const identifier = z.string().min(1).max(256)
+const readyEvent = z.object({
+  messageType: z.literal('open'),
+  gameId: z.union([z.literal(game), z.literal(1)]).optional(),
+  porterSessionId: identifier.optional(),
+})
 const frame = z.object({
   gameId: z.union([z.literal(game), z.literal(1)]),
   messageType: z.enum(['map_sync_player_info', 'map_sync_start_ack', 'update_save_data_flags', 'concierge_voice_info', 'memory_play', 'concierge_complete', 'memory_stop']),
@@ -75,6 +80,30 @@ export class MapStreamError extends Error {
   }
 }
 
+// Only look at action-result rows. A nested flag in unrelated page data
+// cannot stand in for a successful request. Never return service error text.
+function checkAction(text: string, phase: string) {
+  let accepted = false
+  for (const row of text.split('\n')) {
+    const match = /^[\da-f]+:(\{.*\})\r?$/i.exec(row)
+    if (!match || !row.includes('"isSuccess"'))
+      continue
+    let result
+    try {
+      result = JSON.parse(match[1])
+    }
+    catch {
+      continue
+    }
+    if (result.isSuccess === false)
+      throw new MapStreamError(`${phase}-REFUSED`)
+    if (result.isSuccess === true)
+      accepted = true
+  }
+  if (!accepted)
+    throw new MapStreamError(`${phase}-DATA`)
+}
+
 /** Use the signed-in browser session. No web page can choose a URL or action. */
 export async function streamPlayer({ signal, bound, report }: StreamOptions, request: typeof fetch = fetch) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
@@ -109,42 +138,69 @@ export async function streamPlayer({ signal, bound, report }: StreamOptions, req
     }
     // Responses can contain unrelated data. Only inspect the result flag.
     const result = new TextDecoder().decode(await readBytes(response, 2 * 1024 * 1024))
-    if (!/"isSuccess"\s*:\s*true/.test(result) || /"isSuccess"\s*:\s*false/.test(result))
-      throw new MapStreamError(`${phase}-DATA`)
-    phase = 'EVENT'
+    checkAction(result, phase)
+    phase = action === 'start' ? 'SESSION' : 'EVENT'
   }
 
   let watchdog = setTimeout(() => controller.abort(), 20_000)
+  function armWatchdog(ms: number) {
+    clearTimeout(watchdog)
+    watchdog = setTimeout(() => controller.abort(), ms)
+  }
   try {
     if (!await bound())
       throw new Error('account-changed')
     const response = await request(url, { ...init, signal: abort, headers: { Accept: 'text/event-stream' } })
     if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream'))
       throw new MapStreamError(`SSE-${response.ok ? 'DATA' : response.status}`)
-    if (abort.aborted || !await bound())
-      return
-    await send('start', [game, session, guide])
+    // HTTP headers only confirm a transport. Wait for the service's JSON
+    // open event before starting the map once on this stream.
+    phase = 'OPEN'
+    armWatchdog(20_000)
+    let started = false
     for await (const event of readEvents(response.body)) {
+      if (abort.aborted)
+        break
+      if (!started) {
+        const ready = readyEvent.safeParse(event)
+        if (!ready.success || (ready.data.porterSessionId !== undefined && ready.data.porterSessionId !== session))
+          continue
+        if (!await bound() || abort.aborted)
+          return
+        armWatchdog(10_000)
+        await send('start', [game, session, guide])
+        started = true
+        armWatchdog(45_000)
+        continue
+      }
       const parsed = frame.safeParse(event)
       if (!parsed.success || parsed.data.porterSessionId !== session)
         continue
       const data = parsed.data
+      const point = data.messageType === 'map_sync_player_info' && data.playerLayer !== undefined
+        ? decodePosition({ position: data.playerPos, layer: data.playerLayer, front: data.playerFront })
+        : undefined
+      if (!gameSession && data.messageType !== 'map_sync_start_ack' && !point)
+        continue
       if (gameSession && gameSession !== data.gameSessionId)
         continue
-      if (abort.aborted || !await bound())
+      if (!await bound() || abort.aborted)
         break
+      if (!gameSession)
+        armWatchdog(45_000)
       gameSession = data.gameSessionId
-      if (data.messageType === 'map_sync_player_info' && data.playerLayer !== undefined) {
-        const point = decodePosition({ position: data.playerPos, layer: data.playerLayer, front: data.playerFront })
-        if (point && !abort.aborted) {
-          clearTimeout(watchdog)
-          watchdog = setTimeout(() => controller.abort(), 45_000)
-          report(point)
-        }
+      phase = 'EVENT'
+      if (point) {
+        armWatchdog(45_000)
+        report(point)
       }
       if (data.needsAck && data.messageRequestId)
         await send('ack', [data.messageRequestId])
     }
+    if (!signal.aborted && !started)
+      throw new MapStreamError('OPEN-CLOSED')
+    if (!signal.aborted && !gameSession)
+      throw new MapStreamError('SESSION-CLOSED')
   }
   catch (error) {
     if (error instanceof MapStreamError || (error instanceof Error && ['invalid-stream', 'account-changed'].includes(error.message)))

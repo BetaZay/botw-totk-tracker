@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { decodePosition, playerChannel, playerCommand, playerUpdate } from '@/domain/notes-player'
 import { readZeldaNotesPage } from '@/domain/zelda-notes-page'
-import { streamPlayer } from '../extensions/zelda-notes/player-stream'
+import { MapStreamError, streamPlayer } from '../extensions/zelda-notes/player-stream'
 
 const sample = { position: [67, 135, -901], layer: 'Ground', front: [1, 0, 0] }
 
@@ -66,9 +66,21 @@ function message(session: string, changes: Record<string, unknown> = {}) {
   }
 }
 const event = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`
+const openEvent = event({ messageType: 'open' })
+
+function fragmented(events: string) {
+  const bytes = new TextEncoder().encode(openEvent + events)
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const width = bytes.length > 10000 ? 4096 : 7
+      for (let i = 0; i < bytes.length; i += width) controller.enqueue(bytes.subarray(i, i + width))
+      controller.close()
+    },
+  })
+}
 
 // Synthetic messages only. Nothing is sent to a network or a user profile.
-function fixture(source: (session: string) => string, rejectStart = false) {
+function fixture(source: (session: string) => string | ReadableStream<Uint8Array>, actionResult: unknown = { isSuccess: true }) {
   const calls: string[][] = []
   const report = vi.fn()
   const bound = vi.fn(async () => true)
@@ -76,29 +88,72 @@ function fixture(source: (session: string) => string, rejectStart = false) {
   const request = vi.fn<typeof fetch>(async (url, init) => {
     if (init?.method === 'POST') {
       calls.push(JSON.parse(String(init.body)))
-      return new Response(`1:${JSON.stringify({ isSuccess: !rejectStart })}\n`, { headers: { 'Content-Type': 'text/x-component' } })
+      return new Response(`1:${JSON.stringify(actionResult)}\n`, { headers: { 'Content-Type': 'text/x-component' } })
     }
     const params = new URL(String(url)).searchParams
     expect(params.get('gameId')).toBe('1')
-    const bytes = new TextEncoder().encode(source(params.get('porterSessionId')!))
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        const width = bytes.length > 10000 ? 4096 : 7
-        for (let i = 0; i < bytes.length; i += width) controller.enqueue(bytes.subarray(i, i + width))
-        controller.close()
-      },
-    })
+    const data = source(params.get('porterSessionId')!)
+    const body = typeof data === 'string' ? fragmented(data) : data
     return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
   })
   return { calls, report, bound, request, run: () => streamPlayer({ signal, bound, report }, request) }
 }
 
 describe('offline player event stream', () => {
+  it('waits for an open event, ignores early frames and starts only once', async () => {
+    const encoder = new TextEncoder()
+    let controller!: ReadableStreamDefaultController<Uint8Array>
+    let session!: string
+    const mock = fixture((id) => {
+      session = id
+      return new ReadableStream<Uint8Array>({
+        start(stream) {
+          controller = stream
+          stream.enqueue(encoder.encode([
+            ': keepalive\n\ndata: {invalid}\n\n',
+            event({ messageType: 'heartbeat' }),
+            event({ messageType: 'open', gameId: '0' }),
+            event({ messageType: 'open', porterSessionId: 'another-session' }),
+            event(message(id, { messageRequestId: 'early' })),
+          ].join('')))
+        },
+      })
+    })
+    const running = mock.run()
+    await vi.waitFor(() => expect(controller?.desiredSize).toBe(1))
+    expect(mock.calls).toEqual([])
+    expect(mock.report).not.toHaveBeenCalled()
+    expect(mock.bound).toHaveBeenCalledOnce()
+    controller.enqueue(encoder.encode(openEvent))
+    await vi.waitFor(() => expect(mock.calls).toEqual([['1', session, 'complete-guide']]))
+    controller.enqueue(encoder.encode(openEvent + event(message(session))))
+    controller.close()
+    await running
+    expect(mock.report).toHaveBeenCalledOnce()
+    expect(mock.calls).toEqual([['1', session, 'complete-guide'], ['event'], ['1', session, 'console']])
+  })
+
+  it('reports a stream closed before opening without any POSTs', async () => {
+    const mock = fixture(() => new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(': keepalive\n\n'))
+        controller.close()
+      },
+    }))
+    const running = mock.run()
+    await expect(running).rejects.toBeInstanceOf(MapStreamError)
+    await expect(running).rejects.toMatchObject({ diagnostic: 'OPEN-CLOSED' })
+    expect(mock.calls).toEqual([])
+    expect(mock.report).not.toHaveBeenCalled()
+    expect(playerUpdate.safeParse({ status: 'unavailable', diagnostic: 'OPEN-CLOSED' }).success).toBe(true)
+  })
+
   it('reassembles fragmented SSE and acknowledges only the bound TOTK session', async () => {
     const mock = fixture(session => [
       ': keepalive\r\n\r\ndata: {invalid}\r\n\r\n',
       event(message(session, { gameId: '0' })),
       event(message('another-session')),
+      event(message(session, { messageType: 'update_save_data_flags', gameSessionId: 'previous-console', needsAck: false })),
       event(message(session, { messageType: 'map_sync_start_ack', needsAck: false })),
       event(message(session, { gameSessionId: 'other-console' })),
       `event: message\r\ndata: ${JSON.stringify(message(session)).replace(',', ',\r\ndata: ')}\r\n\r\n`,
@@ -116,8 +171,9 @@ describe('offline player event stream', () => {
       playerLayer,
       playerPos: playerLayer === 'Sky' ? [0, 2] : sample.position,
     }))).join(''))
-    await mock.run()
+    await expect(mock.run()).rejects.toMatchObject({ diagnostic: 'SESSION-CLOSED' })
     expect(mock.report).not.toHaveBeenCalled()
+    expect(mock.calls).toHaveLength(1)
   })
 
   it('stops before any requests if unbound and ignores updates after an account change', async () => {
@@ -125,14 +181,17 @@ describe('offline player event stream', () => {
     mock.bound.mockResolvedValue(false)
     await expect(mock.run()).rejects.toThrow('account-changed')
     expect(mock.request).not.toHaveBeenCalled()
-    mock.bound.mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    mock.bound.mockResolvedValueOnce(true)
     await mock.run()
+    expect(mock.calls).toEqual([])
+    mock.bound.mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    await expect(mock.run()).rejects.toMatchObject({ diagnostic: 'SESSION-CLOSED' })
     expect(mock.report).not.toHaveBeenCalled()
     expect(mock.calls).toHaveLength(1)
   })
 
   it('fails closed when start is rejected or an event exceeds the buffer limit', async () => {
-    const failed = fixture(session => event(message(session)), true)
+    const failed = fixture(session => event(message(session)), { isSuccess: false })
     await expect(failed.run()).rejects.toThrow('map-unavailable')
     expect(failed.report).not.toHaveBeenCalled()
     const oversized = fixture(() => `data: ${'x'.repeat(1024 * 1024)}`)
@@ -144,8 +203,10 @@ describe('offline player event stream', () => {
     const mock = fixture(() => '')
     mock.request.mockResolvedValueOnce(new Response('ignored', { status: 503 }))
     await expect(mock.run()).rejects.toMatchObject({ diagnostic: 'SSE-503' })
-    const failure = fixture(() => '', true)
-    await expect(failure.run()).rejects.toMatchObject({ diagnostic: 'START-DATA' })
+    const failure = fixture(() => '', { isSuccess: false })
+    await expect(failure.run()).rejects.toMatchObject({ diagnostic: 'START-REFUSED' })
+    const nested = fixture(() => '', { unrelated: { isSuccess: true } })
+    await expect(nested.run()).rejects.toMatchObject({ diagnostic: 'START-DATA' })
     expect(playerUpdate.safeParse({ status: 'unavailable', diagnostic: 'START-404' }).success).toBe(true)
     expect(playerUpdate.safeParse({ status: 'unavailable', diagnostic: 'untrusted response' }).success).toBe(false)
   })
