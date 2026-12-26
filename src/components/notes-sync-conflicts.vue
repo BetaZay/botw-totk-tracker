@@ -8,10 +8,11 @@ import { pointIcon } from '@/games/category-icons'
 import { tr as t } from '@/modules/i18n'
 
 const notes = useZeldaNotesSync()
-const labels = useGameLabels(() => 'botw')
+const review = notes.pendingSync
+const game = computed(() => review.value?.game ?? 'botw')
+const labels = useGameLabels(game)
 const selected = ref<string[]>([])
 const list = ref<HTMLElement>()
-const review = notes.pendingSync
 const rows = computed(() => review.value?.conflicts.map(conflict => ({ ...conflict, point: labels.localize(conflict.point) })) ?? [])
 const virtual = useMeasuredList(list, () => rows.value, () => 64)
 const visibleRows = computed(() => virtual.indices.value.map(index => ({ conflict: rows.value[index], index })))
@@ -39,12 +40,14 @@ function setSelected(id: string, checked: boolean | 'indeterminate') {
 function stateLabel(conflict: ZeldaNotesConflict, official: boolean) {
   if (conflict.point.category === 'shrine')
     return t(official ? 'status.undiscovered' : conflict.local === 'complete' ? 'status.complete' : 'status.discovered')
-  if (['korok', 'memory'].includes(conflict.point.category))
+  if (['korok', 'memory', 'tear', 'sage-will', 'old-map'].includes(conflict.point.category))
     return t(official ? 'notes.not-collected' : 'notes.collected')
-  if (['hinox', 'talus', 'molduga'].includes(conflict.point.category))
+  if (['hinox', 'talus', 'molduga', 'frox', 'flux', 'gleeok'].includes(conflict.point.category))
     return t(official ? 'notes.not-defeated' : 'notes.defeated')
   if (conflict.point.category === 'voice')
     return t(official ? 'notes.not-heard' : 'notes.heard')
+  if (game.value === 'totk')
+    return t(official ? 'status.incomplete' : 'status.complete')
   return t(official ? 'notes.not-visited' : 'notes.visited')
 }
 </script>
@@ -82,7 +85,7 @@ function stateLabel(conflict: ZeldaNotesConflict, official: boolean) {
           <li v-for="{ conflict, index } in visibleRows" :key="conflict.point.id" :data-virtual-index="index" class="notes-conflict-row" :class="{ 'is-selected': selected.includes(conflict.point.id) }">
             <label class="notes-conflict-main" :for="`notes-conflict-${conflict.point.id}`">
               <span class="notes-conflict-name">
-                <span :class="pointIcon('botw', conflict.point)" aria-hidden="true" />
+                <span :class="pointIcon(game, conflict.point)" aria-hidden="true" />
                 <span class="notes-conflict-title">{{ conflict.point.name }}</span>
               </span>
               <span class="notes-conflict-states">

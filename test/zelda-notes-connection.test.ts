@@ -40,6 +40,15 @@ describe('website extension connection', () => {
     expect(page.requests).toMatchObject([{ command: 'read-progress', accountId: 'account-a' }])
   })
 
+  it('requests the selected game and refuses a mismatched response', async () => {
+    const page = website()
+    const connection = createZeldaNotesConnection(page.target)
+    const reading = connection.readProgress({ accountId: 'account-a', game: 'totk' })
+    expect(page.requests[0]).toMatchObject({ command: 'read-progress', game: 'totk' })
+    page.reply({ schemaVersion: 1, game: 'botw', flags: {} })
+    await expect(reading).rejects.toMatchObject({ code: 'invalid-response' })
+  })
+
   it('reports a missing extension and removes its listener', async () => {
     vi.useFakeTimers()
     const page = website()

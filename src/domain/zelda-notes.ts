@@ -1,4 +1,4 @@
-import type { GameMode, PointStatus } from './game'
+import type { GameId, GameMode, PointStatus } from './game'
 import { z } from 'zod'
 
 export const zeldaNotesFlagSizes = {
@@ -14,9 +14,33 @@ export const zeldaNotesFlagSizes = {
   voiceMemory: 16,
 } as const
 
-export type ZeldaNotesFlag = keyof typeof zeldaNotesFlagSizes
+// The published TOTK place ranges establish the last usable bit, not the
+// transport's alignment. Permit padding without reading past the mapped bits.
+export const totkFlagMinimumBytes = {
+  location: 200,
+  hiddenKorok: 100,
+  korokCarry: 13,
+  enemyDefeated: 33,
+  cavemaster: 19,
+  signboard: 11,
+  treasureBox: 7,
+  blueprint: 6,
+  challenge: 32,
+  searchableFlag: 24,
+  voiceMemory: 30,
+} as const
+
+export type ZeldaNotesFlag = keyof typeof zeldaNotesFlagSizes | keyof typeof totkFlagMinimumBytes
+export function flagSizes(game: GameId) {
+  return game === 'totk' ? totkFlagMinimumBytes : zeldaNotesFlagSizes
+}
+
+export function validFlagLength(game: GameId, length: number, size: number) {
+  return game === 'totk' ? length >= size && length <= 1024 : length === size
+}
+
 const bytes = z.preprocess(value => value instanceof Uint8Array ? Array.from(value) : value, z.array(z.number().int().min(0).max(255)).max(1024))
-const snapshotSchema = z.object({
+const botwSnapshot = z.object({
   schemaVersion: z.literal(1),
   game: z.literal('botw'),
   mode: z.enum(['normal', 'master', 'unknown']).default('unknown'),
@@ -24,9 +48,16 @@ const snapshotSchema = z.object({
   flags: z.object(Object.fromEntries(Object.keys(zeldaNotesFlagSizes).map(key => [key, bytes.optional()]))).strict(),
 }).strict()
 
+const totkSnapshot = botwSnapshot.extend({
+  game: z.literal('totk'),
+  mode: z.enum(['normal', 'unknown']).default('unknown'),
+  flags: z.object(Object.fromEntries(Object.keys(totkFlagMinimumBytes).map(key => [key, bytes.optional()]))).strict(),
+})
+const snapshotSchema = z.discriminatedUnion('game', [botwSnapshot, totkSnapshot])
+
 export interface ZeldaNotesSnapshot {
   schemaVersion: 1
-  game: 'botw'
+  game: GameId
   mode: GameMode
   updatedAt?: string
   flags: Partial<Record<ZeldaNotesFlag, number[]>>
@@ -37,7 +68,7 @@ export function parseZeldaNotesSnapshot(input: unknown): ZeldaNotesSnapshot {
 }
 
 export type ZeldaNotesMeaning = 'visited' | 'collected' | 'quest-completed' | 'defeated' | 'enemy-type-defeated' | 'heard'
-export type ZeldaNotesSaveFlag = 'PictureMemory' | 'Location' | 'HiddenKorok' | 'Challenge' | 'EnemyDefeated' | 'EnemyDefeatedStrong' | 'VoiceMemory'
+export type ZeldaNotesSaveFlag = keyof typeof flagNames
 
 export interface ZeldaNotesMappingRow {
   uid: number
@@ -55,11 +86,11 @@ export interface ZeldaNotesMappingRow {
 
 export interface ZeldaNotesMapping {
   schemaVersion: 1
-  game: 'botw'
+  game: GameId
   rows: ZeldaNotesMappingRow[]
 }
 
-const flagNames: Record<ZeldaNotesSaveFlag, ZeldaNotesFlag> = {
+const flagNames = {
   PictureMemory: 'pictureMemory',
   Location: 'location',
   HiddenKorok: 'hiddenKorok',
@@ -67,7 +98,12 @@ const flagNames: Record<ZeldaNotesSaveFlag, ZeldaNotesFlag> = {
   EnemyDefeated: 'enemyDefeated',
   EnemyDefeatedStrong: 'enemyDefeatedStrong',
   VoiceMemory: 'voiceMemory',
-}
+  KorokCarry: 'korokCarry',
+  Cavemaster: 'cavemaster',
+  Signboard: 'signboard',
+  TreasureBox: 'treasureBox',
+  Blueprint: 'blueprint',
+} as const satisfies Record<string, ZeldaNotesFlag>
 
 export interface ZeldaNotesObservation {
   uid: number
@@ -85,7 +121,7 @@ export interface ZeldaNotesIssue {
 }
 
 export interface ZeldaNotesMappedProgress {
-  game: 'botw'
+  game: GameId
   mode: GameMode
   updatedAt?: string
   completion: Record<string, PointStatus>
@@ -100,9 +136,10 @@ export function mapZeldaNotesProgress(input: unknown, mapping: ZeldaNotesMapping
     throw new Error('Incompatible Zelda Notes mapping')
   const issues: ZeldaNotesIssue[] = []
   const invalid = new Set<ZeldaNotesFlag>()
-  for (const [key, size] of Object.entries(zeldaNotesFlagSizes)) {
+  for (const [key, size] of Object.entries(flagSizes(snapshot.game))) {
     const flag = key as ZeldaNotesFlag
-    if (snapshot.flags[flag] && snapshot.flags[flag]!.length !== size) {
+    const data = snapshot.flags[flag]
+    if (data && !validFlagLength(snapshot.game, data.length, size)) {
       invalid.add(flag)
       issues.push({ flag, reason: 'unexpected-flag-length' })
     }
@@ -138,7 +175,7 @@ export function mapZeldaNotesProgress(input: unknown, mapping: ZeldaNotesMapping
       // A completed quest proves acceptance; an incomplete quest says nothing
       // about acceptance and must not clear the user's shared task checkbox.
       const acceptedQuest = row.flag === 'Challenge' && row.meaning === 'quest-completed' && value
-      if ((!row.completionCompatible && !acceptedQuest) || (row.flag === 'Challenge' && !acceptedQuest) || row.flag === 'EnemyDefeatedStrong' || (row.flag === 'Location' && row.kind === 'dungeon'))
+      if ((!row.completionCompatible && !acceptedQuest) || (row.flag === 'Challenge' && !acceptedQuest) || row.flag === 'EnemyDefeatedStrong' || (row.flag === 'Location' && (row.kind === 'dungeon' || row.kind === 'shrine')))
         continue
       const status = value ? 'complete' : 'incomplete'
       if (completion[id] !== undefined && completion[id] !== status) {

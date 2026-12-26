@@ -38,6 +38,36 @@ describe('zelda Notes read-only transport', () => {
     expect(() => readZeldaNotesPage('x'.repeat(8 * 1024 * 1024 + 1))).toThrow('invalid-progress')
   })
 
+  it('uses the TOTK guide only when explicitly selected', async () => {
+    const paths: string[] = []
+    const client = createNintendoClient('test', undefined, (async (url) => {
+      paths.push(new URL(String(url)).pathname)
+      return new Response('guide')
+    }) as typeof fetch)
+    await client.readPage()
+    await client.readPage('totk')
+    expect(paths).toEqual(['/botw/complete-guide', '/totk/complete-guide'])
+    expect(() => readZeldaNotesPage(page(), 'totk')).toThrow('invalid-progress')
+  })
+
+  it('decodes TOTK Flight references and omits unrelated account and position data', () => {
+    const raw = { location: '$a', hiddenKorok: '$b', enemyDefeated: '$c', korokCarry: '$d', signboard: '$e', playerPos: { position: [1, 2, 3] }, privateField: 'ignored' }
+    const input = (overrides = {}) => {
+      let data = `1:${JSON.stringify({ completeFlagType: { ...raw, ...overrides } })}\n`
+      for (const [id, size] of Object.entries({ a: 200, b: 100, c: 36, d: 16, e: 12 }))
+        data += `${id}:o${size.toString(16)},${'\0'.repeat(size - 1)}\x80`
+      return `<script>self.__next_f.push(${JSON.stringify([3, btoa(data)])})</script>`
+    }
+    const snapshot = readZeldaNotesPage(input(), 'totk')
+    expect(snapshot.game).toBe('totk')
+    expect(snapshot.flags.hiddenKorok?.[99]).toBe(128)
+    expect(snapshot.flags.korokCarry).toHaveLength(16)
+    expect(Object.keys(snapshot.flags).sort()).toEqual(['enemyDefeated', 'hiddenKorok', 'korokCarry', 'location', 'signboard'])
+    expect(() => readZeldaNotesPage(input())).toThrow('invalid-progress')
+    for (const change of [{ korokCarry: undefined }, { location: '$f' }, { signboard: [1] }, { signboard: Array.from({ length: 12 }).fill(256) }])
+      expect(() => readZeldaNotesPage(input(change), 'totk')).toThrow('invalid-progress')
+  })
+
   it('only accepts the production origin and local development ports', () => {
     expect(allowedWebsite('https://botw-totk-tracker.netlify.app/?view=route')).toBe(true)
     expect(allowedWebsite('http://127.0.0.1:5180')).toBe(true)
@@ -52,7 +82,7 @@ describe('zelda Notes read-only transport', () => {
   it('does not provide an arbitrary fetch command or accept a supplied token/URL', () => {
     const request: NotesRequest = { channel: notesChannel, direction: 'request', id: crypto.randomUUID(), command: 'read-progress', accountId: 'account-a' }
     expect(notesRequestSchema.safeParse(request).success).toBe(true)
-    for (const extra of [{ url: 'https://example.com' }, { id: 'u', nickname: 'Link', token: 'secret' }, { command: 'fetch' }])
+    for (const extra of [{ game: 'unrecognized' }, { url: 'https://example.com' }, { id: 'u', nickname: 'Link', token: 'secret' }, { command: 'fetch' }])
       expect(notesRequestSchema.safeParse({ ...request, ...extra }).success).toBe(false)
     expect(() => parseNotesResult('read-progress', { ...readZeldaNotesPage(page()), cookie: 'secret' })).toThrow()
   })

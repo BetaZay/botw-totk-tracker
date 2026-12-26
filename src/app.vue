@@ -137,7 +137,7 @@ const routeVisited = ref(tab.value === 'route')
 const routeRevision = ref(0)
 const exploreLayer = ref<MapLayer>('surface')
 const activeMapLayer = computed<MapLayer>(() => (tab.value === 'map' || tab.value === 'checklist') && game.value === 'totk' ? exploreLayer.value : 'surface')
-const showHeaderSync = computed(() => !compact.value && Boolean(current.value?.game === 'botw' && current.value.zeldaNotesAccountId))
+const showHeaderSync = computed(() => !compact.value && Boolean(current.value?.zeldaNotesAccountId))
 
 watch([busy, hasRoute], ([loading, available]) => {
   if (!loading && !available && (tab.value === 'route' || tab.value === 'materials' || tab.value === 'equipment'))

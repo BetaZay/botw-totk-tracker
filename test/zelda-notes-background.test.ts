@@ -107,6 +107,19 @@ describe('extension detection in existing tabs', () => {
 })
 
 describe('multi-account extension sessions', () => {
+  it('keeps the selected game on a retry and never returns another game as TOTK', async () => {
+    const app = await background()
+    app.local.data[sessionKey('account-a')] = session('account-a')
+    const flags = { location: Array.from<number>({ length: 200 }).fill(0), hiddenKorok: Array.from<number>({ length: 100 }).fill(0), korokCarry: Array.from<number>({ length: 16 }).fill(0), enemyDefeated: Array.from<number>({ length: 36 }).fill(0) }
+    const html = `<script>self.__next_f.push(${JSON.stringify([1, `1:${JSON.stringify({ completeFlagType: flags })}\n`])})</script>`
+    client.readPage.mockResolvedValueOnce('<html></html>').mockResolvedValueOnce(html)
+    const options = { accountId: 'account-a', game: 'totk' }
+    expect(await app.request('read-progress', options)).toMatchObject({ ok: true, data: { game: 'totk', flags } })
+    expect(client.readPage.mock.calls).toEqual([['totk'], ['totk']])
+    expect(await app.request('read-progress', options)).toMatchObject({ ok: false, error: 'invalid-progress' })
+    expect(await app.request('read-progress', { accountId: options.accountId })).toMatchObject({ ok: true, data: { game: 'botw' } })
+  })
+
   it('lists only account identities and never returns stored credentials', async () => {
     const app = await background()
     app.local.data[sessionKey('account-a')] = session('account-a', 'Link')

@@ -23,7 +23,7 @@ const accountId = z.string().trim().min(1).max(256)
 export const notesRequestSchema = z.discriminatedUnion('command', [
   requestEnvelope.extend({ command: z.literal('status') }),
   requestEnvelope.extend({ command: z.literal('login'), allowAuthenticationHelper: z.boolean().optional() }),
-  requestEnvelope.extend({ command: z.literal('read-progress'), accountId }),
+  requestEnvelope.extend({ command: z.literal('read-progress'), accountId, game: z.enum(['botw', 'totk']).optional() }),
   requestEnvelope.extend({ command: z.literal('logout'), accountId }),
 ])
 export type NotesRequest = z.infer<typeof notesRequestSchema>

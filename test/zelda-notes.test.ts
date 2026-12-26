@@ -12,7 +12,7 @@ function snapshot(bits: Partial<Record<ZeldaNotesFlag, number[]>> = {}) {
     schemaVersion: 1,
     game: 'botw',
     flags: Object.fromEntries(Object.entries(bits).map(([flag, indices]) => {
-      const bytes = new Uint8Array(zeldaNotesFlagSizes[flag as ZeldaNotesFlag])
+      const bytes = new Uint8Array(zeldaNotesFlagSizes[flag as keyof typeof zeldaNotesFlagSizes])
       for (const index of indices)
         bytes[index >> 3] |= 1 << (index & 7)
       return [flag, bytes]
@@ -31,7 +31,7 @@ describe('zelda Notes data adaptation', () => {
   })
 
   it('rejects a different game, invalid bytes and transport credentials', () => {
-    expect(() => parseZeldaNotesSnapshot({ ...snapshot(), game: 'totk' })).toThrow()
+    expect(() => parseZeldaNotesSnapshot({ ...snapshot(), game: 'invalid' })).toThrow()
     expect(() => parseZeldaNotesSnapshot({ ...snapshot(), schemaVersion: 2 })).toThrow()
     for (const byte of [-1, 256, 1.5, null, '1'])
       expect(() => parseZeldaNotesSnapshot({ ...snapshot(), flags: { location: [byte] } })).toThrow()
@@ -212,6 +212,15 @@ it('loads the validated static mapping lazily', async () => {
     expect(result.rows).toHaveLength(1725)
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(await loadZeldaNotesMapping()).toBe(result)
+    await expect(loadZeldaNotesMapping('totk')).rejects.toThrow('Incompatible Zelda Notes mapping')
+    const totk = read('public/zelda-notes/totk.json')
+    fetch.mockResolvedValueOnce({ ok: true, text: async () => JSON.stringify(totk) })
+    const other = await loadZeldaNotesMapping('totk')
+    expect(other.game).toBe('totk')
+    expect(other.rows).toHaveLength(totk.rows.length)
+    expect(await loadZeldaNotesMapping('totk')).toBe(other)
+    expect(await loadZeldaNotesMapping('botw')).toBe(result)
+    expect(fetch).toHaveBeenCalledTimes(3)
   }
   finally {
     vi.unstubAllGlobals()

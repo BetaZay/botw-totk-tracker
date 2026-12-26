@@ -20,7 +20,7 @@ const mapping = read('zelda-notes/botw.json') as ZeldaNotesMapping
 const catalog = read('catalogs/botw.json') as CatalogPoint[]
 function progress(values: Partial<Record<ZeldaNotesFlag, number[]>> = {}): ZeldaNotesSnapshot {
   return { schemaVersion: 1, game: 'botw', mode: 'unknown', flags: Object.fromEntries(Object.entries(values).map(([flag, bits]) => {
-    const data = Array.from<number>({ length: zeldaNotesFlagSizes[flag as ZeldaNotesFlag] }).fill(0)
+    const data = Array.from<number>({ length: zeldaNotesFlagSizes[flag as keyof typeof zeldaNotesFlagSizes] }).fill(0)
     for (const bit of bits) data[bit >> 3] |= 1 << (bit & 7)
     return [flag, data]
   })) }
@@ -168,6 +168,50 @@ describe('official progress merge', () => {
 })
 
 describe('sync orchestration', () => {
+  it('syncs a TOTK profile with separate Korok flags and discovery-only shrine visits', async () => {
+    const profile = await createProfile('totk', 'Sky')
+    await setProfileNotesAccount(profile.id, 'account-a')
+    const points: CatalogPoint[] = [
+      { id: 'carry', name: 'Carry', category: 'korok' },
+      { id: 'shrine', name: 'Shrine', category: 'shrine' },
+      { id: 'hidden', name: 'Hidden', category: 'korok' },
+    ]
+    const totk: ZeldaNotesMapping = { schemaVersion: 1, game: 'totk', rows: [
+      { uid: 1, flag: 'KorokCarry', bit: 99, kind: 'korokCarry', meaning: 'collected', completionCompatible: true, pointIds: ['carry'] },
+      { uid: 2, flag: 'Location', bit: 15, kind: 'dungeon', meaning: 'visited', completionCompatible: false, pointIds: ['shrine'] },
+      { uid: 3, flag: 'HiddenKorok', bit: 99, kind: 'hiddenKorok', meaning: 'collected', completionCompatible: true, pointIds: ['hidden'] },
+    ] }
+    const flags = { korokCarry: Array.from<number>({ length: 13 }).fill(0), location: Array.from<number>({ length: 200 }).fill(0), hiddenKorok: Array.from<number>({ length: 100 }).fill(0) }
+    flags.korokCarry[12] = 8
+    flags.location[1] = 128
+    vi.mocked(loadZeldaNotesMapping).mockResolvedValueOnce(totk)
+    vi.mocked(loadCatalog).mockResolvedValueOnce(points)
+    bridge.readProgress.mockResolvedValueOnce({ schemaVersion: 1, game: 'totk', mode: 'unknown', flags })
+    const notes = createZeldaNotesSync()
+    await db.annotations.put({ profileId: profile.id, pointId: 'hidden', updatedAt: new Date().toISOString(), status: 'complete' })
+    expect(await notes.syncProfile(profile.id, 'account-a')).toBe(false)
+    expect(notes.pendingSync.value).toMatchObject({ game: 'totk', conflicts: [{ point: { id: 'hidden' } }] })
+    expect(await notes.confirmSync([])).toBe(true)
+    expect(bridge.readProgress).toHaveBeenCalledWith({ game: 'totk', accountId: 'account-a' })
+    expect(loadZeldaNotesMapping).toHaveBeenCalledWith('totk')
+    expect(loadCatalog).toHaveBeenCalledWith('totk', 'normal')
+    expect(await db.annotations.get([profile.id, 'carry'])).toMatchObject({ status: 'complete' })
+    expect(await db.annotations.get([profile.id, 'hidden'])).toMatchObject({ status: 'complete' })
+    const shrine = await db.annotations.get([profile.id, 'shrine'])
+    expect(shrine?.discovered).toBe(true)
+    expect(shrine?.status).toBeUndefined()
+  })
+
+  it('never writes BOTW data to a TOTK profile linked to the same account', async () => {
+    const profile = await createProfile('totk', 'Depths')
+    await setProfileNotesAccount(profile.id, 'account-a')
+    const notes = createZeldaNotesSync()
+    expect(await notes.syncProfile(profile.id, 'account-a')).toBe(false)
+    expect(notes.errorCode.value).toBe('invalid-progress')
+    expect((await db.profiles.get(profile.id))?.zeldaNotesSyncedAt).toBeUndefined()
+    expect(await listAnnotations(profile.id)).toHaveLength(0)
+  })
+
   it('requests the selected account, persists progress and notifies the app only after commit', async () => {
     const profile = await linkedProfile()
     const onSynced = vi.fn(async (id: string) => {

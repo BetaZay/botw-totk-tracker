@@ -241,17 +241,13 @@ export async function renameProfile(id: string, name: string) {
 }
 
 export async function setProfileNotesAccount(id: string, accountId?: string) {
-  const existing = await db.profiles.get(id)
-  if (!existing)
-    throw new AppError('error.profile-missing')
-  if (existing.game !== 'botw')
-    return
   const nextAccountId = accountId?.trim() || undefined
-  const changed = existing.zeldaNotesAccountId !== nextAccountId
-  await db.profiles.put({
-    ...existing,
-    zeldaNotesAccountId: nextAccountId,
-    zeldaNotesSyncedAt: changed ? undefined : existing.zeldaNotesSyncedAt,
+  await db.transaction('rw', db.profiles, async () => {
+    const existing = await db.profiles.get(id)
+    if (!existing)
+      throw new AppError('error.profile-missing')
+    if (existing.zeldaNotesAccountId !== nextAccountId)
+      await db.profiles.update(id, { zeldaNotesAccountId: nextAccountId, zeldaNotesSyncedAt: undefined })
   })
 }
 

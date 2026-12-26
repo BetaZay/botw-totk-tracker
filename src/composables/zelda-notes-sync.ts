@@ -1,4 +1,5 @@
 import type { InjectionKey } from 'vue'
+import type { GameId } from '@/domain/game'
 import type { NotesAccount, NotesErrorCode, NotesStatus } from '@/domain/zelda-notes-protocol'
 import type { ZeldaNotesConflict, ZeldaNotesSyncDecision } from '@/domain/zelda-notes-sync'
 import type { ZeldaNotesSyncInput } from '@/storage/zelda-notes'
@@ -29,7 +30,7 @@ export function createZeldaNotesSync(options: { onSynced?: (profileId: string) =
   const accounts = shallowRef<ZeldaNotesAccount[]>([])
   const errorCode = shallowRef<NotesErrorCode>()
   const syncedProfileId = ref<string>()
-  const pendingSync = shallowRef<{ profileId: string, profileName: string, conflicts: ZeldaNotesConflict[] }>()
+  const pendingSync = shallowRef<{ game: GameId, profileId: string, profileName: string, conflicts: ZeldaNotesConflict[] }>()
   let pendingInput: ZeldaNotesSyncInput | undefined
 
   const phase = computed<ZeldaNotesConnectionPhase>(() => {
@@ -138,12 +139,12 @@ export function createZeldaNotesSync(options: { onSynced?: (profileId: string) =
     syncedProfileId.value = undefined
     try {
       const profile = await db.profiles.get(profileId)
-      if (!profile || profile.game !== 'botw' || profile.zeldaNotesAccountId !== accountId)
+      if (!profile || profile.zeldaNotesAccountId !== accountId)
         throw new NotesConnectionError('invalid-progress')
       const [snapshot, mapping, catalog] = await Promise.all([
-        window.zeldaNotes.readProgress({ accountId }),
-        loadZeldaNotesMapping(),
-        loadCatalog('botw', profile.mode),
+        window.zeldaNotes.readProgress(profile.game === 'totk' ? { accountId, game: 'totk' } : { accountId }),
+        loadZeldaNotesMapping(profile.game),
+        loadCatalog(profile.game, profile.mode),
       ])
       return await commitSync({ profileId, accountId, mode: profile.mode, snapshot, mapping, catalog })
     }
@@ -161,7 +162,7 @@ export function createZeldaNotesSync(options: { onSynced?: (profileId: string) =
     const result = await applyZeldaNotesProgress(input, decision)
     if (result.state === 'conflicts') {
       pendingInput = input
-      pendingSync.value = { profileId: input.profileId, profileName: result.profileName, conflicts: result.conflicts }
+      pendingSync.value = { game: input.snapshot.game, profileId: input.profileId, profileName: result.profileName, conflicts: result.conflicts }
       return false
     }
     pendingInput = undefined

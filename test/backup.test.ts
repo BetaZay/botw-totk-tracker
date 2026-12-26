@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { backupSchema, exportBackup, readProfileBackup, restoreBackup, restoreProfileBackup } from '@/storage/backup'
-import { createProfile, db, listAnnotations, listProfiles, putAnnotation, saveProfile } from '@/storage/profiles'
+import { createProfile, db, listAnnotations, listProfiles, putAnnotation, saveProfile, setProfileNotesAccount } from '@/storage/profiles'
 import { snapshot } from './helpers/snapshot'
 
 beforeEach(async () => {
@@ -68,6 +68,18 @@ describe('profile row backup imports', () => {
 })
 
 describe('portable backups', () => {
+  it('keeps TOTK account links and sync times out of portable backups', async () => {
+    const original = await createProfile('totk', 'Local')
+    await setProfileNotesAccount(original.id, 'local-account')
+    await db.profiles.update(original.id, { zeldaNotesSyncedAt: original.updatedAt })
+    const backup = await exportBackup(original.id)
+    expect(backup.profiles[0]).not.toHaveProperty('zeldaNotesAccountId')
+    expect(backup.profiles[0]).not.toHaveProperty('zeldaNotesSyncedAt')
+    const [restored] = await restoreBackup(backup)
+    expect((await db.profiles.get(restored!))?.zeldaNotesAccountId).toBeUndefined()
+    expect(await db.profiles.get(original.id)).toMatchObject({ zeldaNotesAccountId: 'local-account', zeldaNotesSyncedAt: original.updatedAt })
+  })
+
   it('creates independent copies with the exact original name, including an 80-character name', async () => {
     const name = 'A'.repeat(80)
     const original = await createProfile('botw', name, 'master')

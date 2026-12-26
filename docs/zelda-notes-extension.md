@@ -1,9 +1,27 @@
 # Zelda Notes browser transport
 
-This development extension connects the website to each signed-in user's BOTW
-Zelda Notes data. Credentials stay in the extension. The website binds a local
+This development extension connects the website to each signed-in user's BOTW or TOTK
+Zelda Notes progress. Credentials stay in the extension. The website binds a local
 profile to an account and explicitly maps and merges its official progress.
 The extension has no popup or settings screen of its own.
+
+## Sync Tears of the Kingdom
+
+Use this fork of the website and extension version 0.2.0 together. The original
+website requests only BOTW progress. For local use, install the locked dependencies
+with `pnpm install --frozen-lockfile`, build the extension as described below, and
+run `pnpm dev`. Open the localhost address printed by Vite in desktop Chrome.
+
+1. In Settings, create a TOTK profile or back up your existing profile first.
+2. In Zelda Notes, review the third-party helper disclosure before signing in.
+3. Link the Nintendo account to the intended TOTK profile and select that profile.
+4. Use the header sync control. Review any conflicts before applying changes.
+   The default choice keeps your local progress.
+
+TOTK support is experimental. Tests use synthetic pages and the public marker
+catalog. A live Nintendo account has not been used for verification. Sync reads
+a single progress snapshot and does not provide a live position feed.
+See [supported progress and limits](zelda-notes.md#tears-of-the-kingdom).
 
 ## Build and load
 
@@ -59,7 +77,7 @@ await window.zeldaNotes.login({ allowAuthenticationHelper: true })
 // Login opens Nintendo's official page. Check status after authorization.
 await window.zeldaNotes.status()
 const { accounts } = await window.zeldaNotes.status()
-const snapshot = await window.zeldaNotes.readProgress({ accountId: accounts[0].id })
+const snapshot = await window.zeldaNotes.readProgress({ accountId: accounts[0].id, game: 'totk' })
 await window.zeldaNotes.logout({ accountId: accounts[0].id })
 ```
 
@@ -73,6 +91,10 @@ bound to their tab, random state, and PKCE verifier. Closing the tab cancels the
 attempt. Navigation events may be delivered more than once; a callback is
 consumed only once. If an account authorization expires, log in again.
 
+The optional `game` selector accepts only `botw` and `totk`. Omitting it keeps the
+existing BOTW behavior. The bridge rejects a reply for a different game. Every
+sync checks the profile, account, game and mapping again before writing.
+
 Callers must explain the helper disclosure and obtain consent before passing
 `allowAuthenticationHelper: true`. The helper receives the Nintendo Account ID,
 short-lived account/service tokens, and encrypted Nintendo protocol messages.
@@ -84,7 +106,7 @@ or this project.
 `readProgress` obtains the last server-synchronized snapshot; this is not a live
 console/SSE connection. It returns the existing `ZeldaNotesSnapshot` shape with
 mode `unknown`. The transport never writes local progress. Explicit website sync
-updates only comparable mapped points in the selected, linked BOTW profile,
+updates only comparable mapped points in the selected, linked profile,
 preserving its local save, hero path and unrelated manual marks. Completed quests
 can check their shared task records; incomplete quests never clear manual checks.
 Shrine visits update a separate discovery field without changing completion or

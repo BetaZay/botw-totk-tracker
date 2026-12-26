@@ -105,7 +105,7 @@ function accountOptions(profile: SaveProfile) {
 }
 
 function showAccountBinding(profile: SaveProfile) {
-  return !compact.value && profile.game === 'botw' && (notes.accounts.value.length > 0 || Boolean(profile.zeldaNotesAccountId))
+  return !compact.value && (notes.accounts.value.length > 0 || Boolean(profile.zeldaNotesAccountId))
 }
 
 function formatSyncedAt(value?: string) {
@@ -421,7 +421,7 @@ onMounted(() => {
             <h2 id="settings-notes-title">
               {{ t('settings.notes-section') }}
             </h2>
-            <span class="settings-badge">{{ t('game.botw') }}</span>
+            <span class="settings-badge">{{ t('notes.supported-games') }}</span>
           </div>
           <button v-if="notes.phase.value === 'connected' && !notes.authenticating.value" type="button" class="button secondary settings-head-action" :disabled="notes.busy.value" @click="notes.addAccount()">
             <span class="i-lucide:external-link" aria-hidden="true" />

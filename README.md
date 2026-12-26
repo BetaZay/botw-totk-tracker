@@ -13,7 +13,7 @@ Mark progress by hand, keep separate profiles for each playthrough, and find wha
 - Interactive maps for BOTW and TOTK's Sky, Surface, and Depths, with category and text filters.
 - Separate profiles for BOTW Normal Mode, BOTW Master Mode, and TOTK.
 - Import a save file or a folder. Folder imports can detect BOTW mode from companion metadata.
-- Sync supported BOTW progress from Zelda Notes through the optional [Chrome extension](docs/zelda-notes-extension.md), with separate Nintendo account links for local profiles.
+- Sync supported BOTW and [experimental TOTK progress](docs/zelda-notes.md#tears-of-the-kingdom) from Zelda Notes through the optional [Chrome extension](docs/zelda-notes-extension.md), with separate Nintendo account links for local profiles.
 - Replay Hero’s Path from complete save folders, with forward and reverse playback, seeking, three speeds, and warp and death effects.
 - Browse both maps without a save, or create a profile and mark progress by hand.
 - Track shrines, treasure chests, Koroks, quests, and other collection records. Updating a profile from a save preserves manual marks for points whose progress cannot be read from that save.
@@ -29,6 +29,7 @@ Mark progress by hand, keep separate profiles for each playthrough, and find wha
 
 ## Credits
 
+- [Bentheminernz/zelda-notes-types](https://github.com/Bentheminernz/zelda-notes-types) — TOTK progress fields and public marker metadata used to generate the local mapping.
 - [taksaru's BOTW spoiler-free walkthrough](https://gamefaqs.gamespot.com/switch/189707-the-legend-of-zelda-breath-of-the-wild/faqs/76921/introduction) — current collection-route order, version 2.05, updated March 26, 2024. Walkthrough text and maps remain on GameFAQs; the tracker stores catalog references and source evidence.
 - [jv-prado/hyrule-tracker](https://github.com/jv-prado/hyrule-tracker) and [LucieTheFool/boomerang-tracker](https://github.com/LucieTheFool/boomerang-tracker) contributors — community map metadata, adapted under the MIT license.
 - [leoetlino/botw](https://github.com/leoetlino/botw) and [ZeldaMods radar](https://github.com/zeldamods/radar) — original equipment and material placements, appearance conditions, shop relationships, stats, and five-language game names. The two Stealthfin Trout lake areas are documented by [Zelda Dungeon](https://www.zeldadungeon.net/wiki/Stealthfin_Trout).

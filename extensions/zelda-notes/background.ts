@@ -142,15 +142,16 @@ async function handle(request: NotesRequest) {
     // A cookie left by a different Nintendo account is not our authenticated session.
     if (!cookie || await cookieHash(cookie.value) !== session.notesCookieHash)
       await renew()
+    const game = request.game ?? 'botw'
     let snapshot
     try {
-      snapshot = readZeldaNotesPage(await client.readPage())
+      snapshot = readZeldaNotesPage(await client.readPage(game), game)
     }
     catch (error) {
       if (errorCode(error) !== 'notes-unavailable')
         throw error
       await renew()
-      snapshot = readZeldaNotesPage(await client.readPage())
+      snapshot = readZeldaNotesPage(await client.readPage(game), game)
     }
     if (revision !== current)
       throw new NotesConnectionError('login-cancelled')

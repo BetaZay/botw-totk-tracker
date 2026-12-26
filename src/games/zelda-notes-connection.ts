@@ -1,3 +1,4 @@
+import type { GameId } from '@/domain/game'
 import type { ZeldaNotesSnapshot } from '@/domain/zelda-notes'
 import type { NotesCommand, NotesReply, NotesStatus } from '@/domain/zelda-notes-protocol'
 import { useEventListener } from '@vueuse/core'
@@ -5,7 +6,7 @@ import { notesChannel, NotesConnectionError, notesErrors, notesRequestSchema, pa
 
 /** This bridge only returns data. It never imports, maps, or persists progress. */
 export function createZeldaNotesConnection(target: Window = window) {
-  async function request(command: NotesCommand, options: { allowAuthenticationHelper?: boolean, accountId?: string } = {}) {
+  async function request(command: NotesCommand, options: { allowAuthenticationHelper?: boolean, accountId?: string, game?: GameId } = {}) {
     const id = crypto.randomUUID()
     const message = notesRequestSchema.parse({ channel: notesChannel, direction: 'request', id, command, ...options })
     const timeout = command === 'status' ? 2000 : command === 'login' ? 10 * 60_000 : 120_000
@@ -42,7 +43,10 @@ export function createZeldaNotesConnection(target: Window = window) {
         try {
           if (data.ok !== true)
             throw new Error('Invalid extension response')
-          finish(undefined, parseNotesResult(command, data.data))
+          const result = parseNotesResult(command, data.data)
+          if ('game' in result && result.game !== (options.game ?? 'botw'))
+            throw new Error('Unexpected game')
+          finish(undefined, result)
         }
         catch { finish(new NotesConnectionError('invalid-response')) }
       }
@@ -52,7 +56,7 @@ export function createZeldaNotesConnection(target: Window = window) {
   return Object.freeze({
     status: () => request('status') as Promise<NotesStatus>,
     login: (options: { allowAuthenticationHelper: boolean }) => request('login', options) as Promise<NotesStatus>,
-    readProgress: (options: { accountId: string }) => request('read-progress', options) as Promise<ZeldaNotesSnapshot>,
+    readProgress: (options: { accountId: string, game?: GameId }) => request('read-progress', options) as Promise<ZeldaNotesSnapshot>,
     logout: (options: { accountId: string }) => request('logout', options) as Promise<NotesStatus>,
   })
 }

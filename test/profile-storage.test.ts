@@ -2,7 +2,7 @@ import type { CatalogPoint } from '@/domain/game'
 import { Dexie } from 'dexie'
 import { afterEach, describe, expect, it } from 'vitest'
 import { resolveRows } from '@/domain/exploration'
-import { createProfile, db, deleteProfile, listAnnotations, listProfiles, putAnnotation, renameProfile, saveProfile, setProfileMode, updateProfileView } from '../src/storage/profiles'
+import { createProfile, db, deleteProfile, listAnnotations, listProfiles, putAnnotation, renameProfile, saveProfile, setProfileMode, setProfileNotesAccount, updateProfileView } from '../src/storage/profiles'
 import { snapshot } from './helpers/snapshot'
 
 afterEach(async () => {
@@ -14,6 +14,27 @@ afterEach(async () => {
 })
 
 describe('profile isolation', () => {
+  it('keeps Zelda Notes links and sync times scoped to their own playthroughs', async () => {
+    const botw = await createProfile('botw', 'Hyrule', 'master')
+    const totk = await createProfile('totk', 'Hyrule')
+    for (const profile of [botw, totk]) {
+      await setProfileNotesAccount(profile.id, 'account-a')
+      await db.profiles.update(profile.id, { zeldaNotesSyncedAt: profile.updatedAt })
+    }
+
+    await setProfileNotesAccount(totk.id, ' account-a ')
+    const imported = await saveProfile(snapshot({ game: 'totk' }), totk.name, totk.id)
+    expect(imported).toMatchObject({ zeldaNotesAccountId: 'account-a', zeldaNotesSyncedAt: totk.updatedAt })
+    await setProfileNotesAccount(totk.id, 'account-b')
+    const changed = await db.profiles.get(totk.id)
+    expect(changed).toMatchObject({ zeldaNotesAccountId: 'account-b', snapshot: imported.snapshot })
+    expect(changed?.zeldaNotesSyncedAt).toBeUndefined()
+    await setProfileNotesAccount(totk.id)
+    expect((await db.profiles.get(totk.id))?.zeldaNotesAccountId).toBeUndefined()
+    expect(await db.profiles.get(botw.id)).toMatchObject({ zeldaNotesAccountId: 'account-a', zeldaNotesSyncedAt: botw.updatedAt })
+    await expect(setProfileNotesAccount('missing', 'account-a')).rejects.toThrow('error.profile-missing')
+  })
+
   it('keeps route positions independent of map filters, annotations and other profiles', async () => {
     const a = await createProfile('botw', 'A')
     const b = await createProfile('botw', 'B')
