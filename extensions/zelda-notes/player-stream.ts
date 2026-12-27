@@ -105,6 +105,65 @@ export class MapStreamError extends Error {
   }
 }
 
+// Only the error referenced by the action result counts. Page components
+// can fail independently or contain arbitrary text. Never forward a message,
+// digest, request identifier or any other part of the response.
+function actionFailure(text: string) {
+  const lines = text.split(/\r?\n/)
+  const roots = lines.filter(line => line.startsWith('0:'))
+  // Restrict this line parser to JSON, errors and metadata. Length-prefixed
+  // text or binary fields could otherwise contain unrelated embedded rows.
+  if (roots.length !== 1 || lines.some(line => !/^[\da-f]*:(?:E?\{|\[|I\[|N\d|H[LCD]\[)/.test(line)))
+    return
+  const root = JSON.parse(roots[0].slice(2))
+  const reference = typeof root?.a === 'string' && /^\$@([\da-f]+)$/.exec(root.a)
+  if (!reference)
+    return
+  const rows = lines.filter(line => line.startsWith(`${reference[1]}:`))
+  if (rows.length !== 1 || !rows[0].startsWith(`${reference[1]}:E{`))
+    return
+  return JSON.parse(rows[0].slice(reference[1].length + 2))
+}
+
+function failureKind(error: unknown) {
+  const data = z.object({ message: z.string().optional(), digest: z.string().optional() }).safeParse(error)
+  const message = typeof error === 'string' ? error : data.data?.message
+  if (message === 'Invalid Server Actions request.')
+    return 'ACTION'
+  if (message && /^(?:origin mismatch|origin not allowed|origin does not match host|origin header does not match host header)\.?$/i.test(message))
+    return 'ORIGIN'
+  if (!message && data.data?.digest)
+    return 'HIDDEN'
+}
+
+async function startFailure(response: Response) {
+  const code = `START-${response.status}`
+  const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  try {
+    if (response.status === 404 && response.headers.get('x-nextjs-action-not-found') === '1')
+      return 'START-404-MISSING'
+    if (![400, 403, 500].includes(response.status))
+      return code
+    if (mime === 'text/html')
+      return `${code}-HTML`
+    if (mime !== 'text/x-component' && mime !== 'application/json' && mime !== 'text/plain')
+      return code
+    const text = new TextDecoder().decode(await readBytes(response, 64 * 1024)).trim()
+    const error = mime === 'text/x-component' ? actionFailure(text) : mime === 'application/json' ? JSON.parse(text) : text
+    const kind = failureKind(error)
+    if (kind)
+      return `${code}-${kind}`
+  }
+  catch {
+    // A truncated, oversized or unreadable body must not erase an HTTP error.
+  }
+  finally {
+    if (response.body && !response.body.locked)
+      await response.body.cancel().catch(() => {})
+  }
+  return mime === 'text/x-component' ? `${code}-RSC` : code
+}
+
 // Only look at action-result rows. A nested flag in unrelated page data
 // cannot stand in for a successful request. Never return service error text.
 function checkAction(text: string, phase: string) {
@@ -157,6 +216,8 @@ export async function streamPlayer({ signal, deployment, bound, report }: Stream
       signal: action === 'end' ? limit : AbortSignal.any([abort, limit]),
       body: JSON.stringify(body),
     })
+    if (!response.ok && action === 'start')
+      throw new MapStreamError(await startFailure(response))
     if (!response.ok || !response.headers.get('content-type')?.includes('text/x-component')) {
       await response.body?.cancel()
       throw new MapStreamError(`${phase}-${response.ok ? 'DATA' : response.status}`)

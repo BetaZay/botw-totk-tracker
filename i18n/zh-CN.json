@@ -432,6 +432,12 @@
     "follow": "跟随玩家",
     "stop": "停止追踪",
     "retry": "重新追踪",
+    "origin-rejected": "服务器拒绝了该请求来源。",
+    "action-rejected": "服务器拒绝了操作，原因不明。",
+    "hidden-reason": "服务器隐藏了错误详情。",
+    "action-missing": "服务器找不到此地图操作。",
+    "no-response": "浏览器无法读取响应。",
+    "unknown-reason": "服务器错误的原因尚不明确。",
     "received": "接收时间：{time}"
   },
   "path": {

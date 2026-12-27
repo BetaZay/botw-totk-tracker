@@ -432,6 +432,12 @@
     "follow": "プレイヤーを追尾",
     "stop": "追跡を停止",
     "retry": "追跡を再試行",
+    "origin-rejected": "サーバーがリクエスト元のオリジンを拒否しました。",
+    "action-rejected": "サーバーが操作を拒否しました。原因は不明です。",
+    "hidden-reason": "サーバーがエラーの詳細を非公開にしています。",
+    "action-missing": "サーバーにこのマップ操作が見つかりません。",
+    "no-response": "ブラウザーが応答を読み取れませんでした。",
+    "unknown-reason": "サーバーエラーの原因は不明です。",
     "received": "{time} に受信"
   },
   "path": {

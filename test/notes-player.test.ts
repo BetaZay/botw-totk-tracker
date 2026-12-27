@@ -155,6 +155,68 @@ describe('offline player event stream', () => {
     expect(mock.report).not.toHaveBeenCalled()
   })
 
+  const root = '0:{"a":"$@a","f":"","b":"build"}\n'
+  const privateRow = 'a:E{"digest":"private-id"}\n'
+  const explicit = 'a:E{"message":"Origin does not match host."}\n'
+  it.each([
+    [root + privateRow, 'HIDDEN'],
+    [`:N12345\n${root}${privateRow}`, 'HIDDEN'],
+    [privateRow + root, 'HIDDEN'],
+    [root + explicit, 'ORIGIN'],
+    [`${root}a:E{"message":"Invalid Server Actions request."}\n`, 'ACTION'],
+    [`${root}a:E{"message":"other failure","digest":"private-id"}\n`, 'RSC'],
+    [root + explicit.replace('a:', 'b:') + privateRow, 'HIDDEN'],
+    [root + explicit + privateRow, 'RSC'],
+    [root + root + explicit, 'RSC'],
+    [`${root}a:{"message":"Origin mismatch"}\n`, 'RSC'],
+    [explicit, 'RSC'],
+    [`${root}a:E{`, 'RSC'],
+    [`${root}2:Tff,\n${explicit}`, 'RSC'],
+    [root + explicit + ' '.repeat(65536), 'RSC'],
+  ])('classifies only the referenced error in a failed action response (case %#)', async (body, suffix) => {
+    const response = new Response(body, { status: 500, headers: { 'Content-Type': 'text/x-component; charset=utf-8' } })
+    const mock = fixture(session => event(message(session)), response)
+    const diagnostic = `START-500-${suffix}`
+    await expect(mock.run()).rejects.toMatchObject({ diagnostic, message: 'map-unavailable' })
+    expect(playerUpdate.safeParse({ status: 'snapshot', position: decodePosition(sample), diagnostic }).success).toBe(true)
+    expect(mock.calls).toHaveLength(1)
+    expect(mock.report).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [500, 'text/html', '<title>Origin mismatch</title>', 'START-500-HTML'],
+    [403, 'application/json', '{"message":"Origin not allowed","account":"private-id"}', 'START-403-ORIGIN'],
+    [403, 'application/json', '{"other":{"message":"Origin mismatch"}}', 'START-403'],
+    [400, 'text/plain', 'Invalid Server Actions request.', 'START-400-ACTION'],
+    [500, 'text/plain', 'unrelated origin mismatch', 'START-500'],
+    [500, 'text/plain', 'Origin mismatch for private-id', 'START-500'],
+    [404, 'text/plain', 'unknown error', 'START-404'],
+  ] as const)('limits failure details to known messages (case %#)', async (status, mime, body, diagnostic) => {
+    const mock = fixture(() => '', new Response(body, { status, headers: { 'Content-Type': mime } }))
+    await expect(mock.run()).rejects.toMatchObject({ diagnostic })
+    expect(playerUpdate.safeParse({ status: 'unavailable', diagnostic }).success).toBe(true)
+  })
+
+  it('preserves the HTTP status on a body read failure and distinguishes a rejected fetch', async () => {
+    const broken = new ReadableStream({
+      start(controller) { controller.error(new TypeError('private-id')) },
+    })
+    const mock = fixture(() => '', new Response(broken, { status: 500, headers: { 'Content-Type': 'text/x-component' } }))
+    await expect(mock.run()).rejects.toMatchObject({ diagnostic: 'START-500-RSC' })
+    const failed = fixture(() => '')
+    failed.request.mockResolvedValueOnce(new Response(openEvent, { headers: { 'Content-Type': 'text/event-stream' } }))
+    failed.request.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(failed.run()).rejects.toMatchObject({ diagnostic: 'START-NETWORK' })
+  })
+
+  it('recognizes a missing server action and blocks arbitrary diagnostic details', async () => {
+    const mock = fixture(() => '', new Response(null, { status: 404, headers: { 'x-nextjs-action-not-found': '1' } }))
+    await expect(mock.run()).rejects.toMatchObject({ diagnostic: 'START-404-MISSING' })
+    expect(playerUpdate.safeParse({ status: 'unavailable', diagnostic: 'START-404-MISSING' }).success).toBe(true)
+    for (const diagnostic of ['START-500-private-id', 'ACK-500-HIDDEN', 'START-404-ORIGIN', 'START-500-HIDDEN-private-id'])
+      expect(playerUpdate.safeParse({ status: 'unavailable', diagnostic }).success).toBe(false)
+  })
+
   it('waits for an open event, ignores early frames and starts only once', async () => {
     const encoder = new TextEncoder()
     let controller!: ReadableStreamDefaultController<Uint8Array>

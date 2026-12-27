@@ -19,6 +19,24 @@ const emit = defineEmits<{ layer: [layer: MapLayer] }>()
 const { map } = useMapCanvas()
 const { enabled, position, diagnostic, version, status, start, stop } = useNotesPlayer(() => props.accountId, () => props.active)
 const following = ref(false)
+const reason = computed(() => {
+  const code = diagnostic.value
+  if (!code?.startsWith('START-'))
+    return ''
+  if (code.endsWith('-ORIGIN'))
+    return t('player.origin-rejected')
+  if (code.endsWith('-ACTION'))
+    return t('player.action-rejected')
+  if (code.endsWith('-HIDDEN'))
+    return t('player.hidden-reason')
+  if (code.endsWith('-MISSING'))
+    return t('player.action-missing')
+  if (code === 'START-NETWORK')
+    return t('player.no-response')
+  if (/^START-\d{3}/.test(code))
+    return t('player.unknown-reason')
+  return ''
+})
 let centering = false
 
 function center() {
@@ -115,8 +133,9 @@ watch(map, (target, _, cleanup) => {
       <div class="notes-player-info">
         <strong role="status">
           {{ t(`player.${status}`) }}
-          <small v-if="diagnostic" translate="no"> · {{ diagnostic }}<template v-if="version"> · v{{ version }}</template></small>
+          <small v-if="diagnostic" translate="no">{{ diagnostic }}<template v-if="version"> · v{{ version }}</template></small>
         </strong>
+        <small v-if="reason">{{ reason }}</small>
         <small v-if="position" :title="t('player.received', { time: new Date(position.receivedAt).toLocaleTimeString(currentLocale) })">
           <template v-if="status !== 'live' && status !== 'snapshot'">{{ t('player.snapshot') }} · </template>
           {{ t(`map.${position.layer}`) }} · <span translate="no">{{ coordinateLabel(position.point) }}, {{ Math.round(position.altitude) }}</span>
@@ -184,12 +203,17 @@ watch(map, (target, _, cleanup) => {
 }
 .notes-player-info {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 1px;
   padding: 3px 10px 3px 7px;
 }
 .notes-player-info strong {
   color: var(--gold);
   font-weight: 500;
+}
+.notes-player-info strong small {
+  display: block;
 }
 .notes-player[data-state='live'] strong {
   color: #8fe6d6;

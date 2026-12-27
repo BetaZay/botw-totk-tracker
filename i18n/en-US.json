@@ -432,6 +432,12 @@
     "follow": "Follow player",
     "stop": "Stop tracking",
     "retry": "Retry tracking",
+    "origin-rejected": "The server rejected the request origin.",
+    "action-rejected": "The server rejected the action. The cause is unclear.",
+    "hidden-reason": "The server hid the error details.",
+    "action-missing": "The server could not find this map action.",
+    "no-response": "The browser could not read a response.",
+    "unknown-reason": "The cause of the server error is unclear.",
     "received": "Received at {time}"
   },
   "path": {

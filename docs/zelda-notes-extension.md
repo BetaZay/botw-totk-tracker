@@ -8,7 +8,7 @@ before signing in.
 
 ## Sync Tears of the Kingdom
 
-Use this fork of the website and extension version 0.3.3 together. The original
+Use this fork of the website and extension version 0.3.4 together. The original
 website requests only BOTW progress. For local use, install the locked dependencies
 with `pnpm install --frozen-lockfile`, build the extension as described below, and
 run `pnpm dev`. Open the localhost address printed by Vite in desktop Chrome.
@@ -83,6 +83,25 @@ response (`DATA`), explicit negative result (`REFUSED`), lost connection
 server sent the open event and the subsequent request failed. It does not
 identify the cause of the HTTP error. Only this code reaches the tracker.
 No raw service error is shared.
+
+Version 0.3.4 checks for a reason in the existing failed start response.
+It inspects up to 64 KiB of supported error formats and sends only a fixed
+code to the map. No extra request is made. For a React response it looks
+only at the error referenced by the action result.
+
+| Example                             | Interpretation                                                                                                  |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `START-500-ORIGIN`                  | The error explicitly names an origin mismatch or refusal.                                                       |
+| `START-500-ACTION`                  | The server reports an invalid Server Actions request. This can occur during origin validation.                  |
+| `START-500-HIDDEN`                  | An error identifier was present without a message. Only the service operator can match it to a server log.      |
+| `START-500-RSC` or `START-500-HTML` | The HTTP response was a React stream or HTML page. No specific cause was identified.                            |
+| `START-404-MISSING`                 | The framework reports that it cannot find the action.                                                           |
+| `START-NETWORK`                     | The request failed without a usable response. This alone cannot identify a browser policy or transport failure. |
+
+When the worker reads HTTP 500, the browser exposed the response to it.
+The service may still enforce its own [origin checks](https://nextjs.org/docs/app/guides/data-security).
+[Production server errors](https://nextjs.org/docs/app/api-reference/file-conventions/error)
+may omit the cause. The bridge leaves browser and server controls in place.
 
 The tracker keeps the position in memory for the current session. It does
 not record a path, merge collection progress in the background or add
