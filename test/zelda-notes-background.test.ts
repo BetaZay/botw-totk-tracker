@@ -135,6 +135,7 @@ describe('multi-account extension sessions', () => {
     app.connect(port)
     const start = { action: 'start', channel: playerChannel, accountId, id: crypto.randomUUID() }
     message(start)
+    expect(port.postMessage).toHaveBeenCalledWith({ status: 'connecting', version: manifest.version })
     await vi.waitFor(() => expect(port.postMessage).toHaveBeenLastCalledWith({
       status: 'snapshot',
       position: { point: [2, 3], altitude: 1, layer: 'surface', receivedAt: expect.any(Number), heading: undefined },

@@ -17,7 +17,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ layer: [layer: MapLayer] }>()
 const { map } = useMapCanvas()
-const { enabled, position, diagnostic, status, start, stop } = useNotesPlayer(() => props.accountId, () => props.active)
+const { enabled, position, diagnostic, version, status, start, stop } = useNotesPlayer(() => props.accountId, () => props.active)
 const following = ref(false)
 let centering = false
 
@@ -115,7 +115,7 @@ watch(map, (target, _, cleanup) => {
       <div class="notes-player-info">
         <strong role="status">
           {{ t(`player.${status}`) }}
-          <small v-if="diagnostic" translate="no"> · {{ diagnostic }}</small>
+          <small v-if="diagnostic" translate="no"> · {{ diagnostic }}<template v-if="version"> · v{{ version }}</template></small>
         </strong>
         <small v-if="position" :title="t('player.received', { time: new Date(position.receivedAt).toLocaleTimeString(currentLocale) })">
           <template v-if="status !== 'live' && status !== 'snapshot'">{{ t('player.snapshot') }} · </template>

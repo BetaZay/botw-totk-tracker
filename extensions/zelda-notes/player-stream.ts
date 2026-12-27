@@ -6,11 +6,35 @@ import { notesOrigin, readBytes } from './auth'
 // Public client metadata from Bentheminernz/zelda-notes-types (ISC), commit
 // 079e33f690a09449e0d3d8b9c8eae2efc7d8ce2c, src/deployments/deployments.ts.
 // Only the three map lifecycle operations are available to the worker.
-const deployment = '7a585a9634cb6548b3c453939fc761e6b728d317'
 const actions = {
   start: '70133dd2eb7d5126fda8aa9c8ff56d5a0376deadba',
   ack: '400d043452ef637b91e45e5861062b9677aa6fbf22',
   end: '70610b1c9c921932c897ffa511487e10eb0b1f06a2',
+}
+const versionPattern = /^[0-9a-f]{40}$/
+
+/**
+ * Keep this stream on the build advertised by the current guide. The
+ * browser worker has no DOM. Read just the public Next.js script tags,
+ * without loading them, executing scripts, or retaining their URLs.
+ */
+export function readGuideDeployment(html: string): string | undefined {
+  let result: string | undefined
+  for (const tag of html.matchAll(/<!--[\s\S]*?-->|<script\b([^>]{0,4096})>[\s\S]*?<\/script\s*>/gi)) {
+    const src = tag[1]?.match(/\ssrc\s*=\s*["']([^"']+)["']/i)?.[1]
+    if (!src || !(src.startsWith('/_next/static/chunks/') || src.startsWith(`${notesOrigin}/_next/static/chunks/`)))
+      continue
+    const url = new URL(src.replaceAll('&amp;', '&'), notesOrigin)
+    if (url.origin !== notesOrigin || !url.pathname.startsWith('/_next/static/chunks/') || !url.pathname.endsWith('.js'))
+      continue
+    const values = url.searchParams.getAll('dpl')
+    if (!values.length)
+      continue
+    if (values.length !== 1 || !versionPattern.test(values[0]) || (result !== undefined && values[0] !== result))
+      return
+    result = values[0]
+  }
+  return result
 }
 const guide = 'complete-guide'
 const game = '1'
@@ -70,6 +94,7 @@ async function* readEvents(body: ReadableStream<Uint8Array>) {
 
 interface StreamOptions {
   signal: AbortSignal
+  deployment?: string
   bound: () => Promise<boolean>
   report: (position: PlayerPosition) => void
 }
@@ -105,7 +130,7 @@ function checkAction(text: string, phase: string) {
 }
 
 /** Use the signed-in browser session. No web page can choose a URL or action. */
-export async function streamPlayer({ signal, bound, report }: StreamOptions, request: typeof fetch = fetch) {
+export async function streamPlayer({ signal, deployment, bound, report }: StreamOptions, request: typeof fetch = fetch) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
   const session = Array.from(crypto.getRandomValues(new Uint32Array(5)), value => alphabet[value % alphabet.length]).join('')
   const controller = new AbortController()
@@ -127,7 +152,7 @@ export async function streamPlayer({ signal, bound, report }: StreamOptions, req
         'Content-Type': 'text/plain;charset=UTF-8',
         'Next-Action': actions[action],
         'Next-Router-State-Tree': router,
-        'X-Deployment-Id': deployment,
+        ...(deployment && versionPattern.test(deployment) ? { 'X-Deployment-Id': deployment } : {}),
       },
       signal: action === 'end' ? limit : AbortSignal.any([abort, limit]),
       body: JSON.stringify(body),
@@ -170,7 +195,7 @@ export async function streamPlayer({ signal, bound, report }: StreamOptions, req
         armWatchdog(10_000)
         await send('start', [game, session, guide])
         started = true
-        armWatchdog(45_000)
+        armWatchdog(30_000)
         continue
       }
       const parsed = frame.safeParse(event)
@@ -187,11 +212,11 @@ export async function streamPlayer({ signal, bound, report }: StreamOptions, req
       if (!await bound() || abort.aborted)
         break
       if (!gameSession)
-        armWatchdog(45_000)
+        armWatchdog(30_000)
       gameSession = data.gameSessionId
       phase = 'EVENT'
       if (point) {
-        armWatchdog(45_000)
+        armWatchdog(30_000)
         report(point)
       }
       if (data.needsAck && data.messageRequestId)

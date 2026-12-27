@@ -8,7 +8,7 @@ before signing in.
 
 ## Sync Tears of the Kingdom
 
-Use this fork of the website and extension version 0.3.2 together. The original
+Use this fork of the website and extension version 0.3.3 together. The original
 website requests only BOTW progress. For local use, install the locked dependencies
 with `pnpm install --frozen-lockfile`, build the extension as described below, and
 run `pnpm dev`. Open the localhost address printed by Vite in desktop Chrome.
@@ -24,8 +24,16 @@ number of cleared shrines. See [supported progress and limits](zelda-notes.md#te
 Sync and position tracking are independent. In a linked-account test, progress,
 shrine discovery and the shrine total all loaded. Moving and saving changed
 the reported position. Version 0.3.1 reached the stream but received HTTP 500
-when requesting a map session. Version 0.3.2 waits for the server's explicit
-`open` message first. Continuous movement remains experimental.
+when requesting a map session. Version 0.3.2 also received HTTP 500 after
+waiting for the explicit `open` message. Continuous movement remains experimental.
+
+Version 0.3.3 uses the current guide's public [Next.js deployment tag](https://nextjs.org/docs/app/api-reference/config/next-config-js/deploymentId)
+for the lifetime of one map connection. It reads this from the same guide
+response used for the saved position. Missing, malformed or conflicting
+tags cause the bridge to omit the optional version header. No script is
+downloaded by this check. Request destinations, actions and browser
+permissions remain fixed. The tracker shows the bridge version beside
+connection errors so you can check which build actually responded.
 
 ## Track position
 
@@ -71,7 +79,7 @@ The stages are listed in the order you may see them.
 
 A number is the HTTP response status. Other suffixes indicate an unexpected
 response (`DATA`), explicit negative result (`REFUSED`), lost connection
-(`NETWORK`), timeout or closed stream. A `START-500` in 0.3.2 means the
+(`NETWORK`), timeout or closed stream. A `START-500` since 0.3.2 means the
 server sent the open event and the subsequent request failed. It does not
 identify the cause of the HTTP error. Only this code reaches the tracker.
 No raw service error is shared.

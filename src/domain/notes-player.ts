@@ -19,7 +19,8 @@ const diagnostic = z.string().regex(/^(?:SSE|OPEN|START|SESSION|ACK|EVENT)-(?:[1
 export const playerUpdate = z.union([
   z.strictObject({ status: z.literal('live'), position }),
   z.strictObject({ status: z.literal('snapshot'), position, diagnostic: diagnostic.optional() }),
-  z.strictObject({ status: z.enum(['connecting', 'offline', 'unavailable', 'error']), diagnostic: diagnostic.optional() }),
+  z.strictObject({ status: z.literal('connecting'), version: z.string().regex(/^\d{1,5}(?:\.\d{1,5}){1,3}$/).optional() }),
+  z.strictObject({ status: z.enum(['offline', 'unavailable', 'error']), diagnostic: diagnostic.optional() }),
 ])
 export type PlayerUpdate = z.infer<typeof playerUpdate>
 const vector = z.tuple([z.number(), z.number(), z.number()])

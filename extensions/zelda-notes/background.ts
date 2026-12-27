@@ -7,7 +7,7 @@ import { readZeldaNotesPage } from '../../src/domain/zelda-notes-page'
 import { notesChannel, NotesConnectionError, notesErrors, notesRequestSchema } from '../../src/domain/zelda-notes-protocol'
 import { accountCallback, createLogin, createNintendoClient, notesOrigin, readLoginCallback } from './auth'
 import { allowedWebsite } from './origins'
-import { MapStreamError, streamPlayer } from './player-stream'
+import { MapStreamError, readGuideDeployment, streamPlayer } from './player-stream'
 
 declare const __NXAPI_CLIENT_ID__: string
 const clientId = __NXAPI_CLIENT_ID__
@@ -62,7 +62,7 @@ async function status(): Promise<NotesStatus> {
   return { configured: !!clientId, authenticated: accounts.length > 0, accounts, authenticating, ...(error && notesErrors.includes(error) ? { error } : {}) }
 }
 
-async function handle(request: NotesRequest, position?: (fix?: PlayerPosition) => void) {
+async function handle(request: NotesRequest, position?: (fix?: PlayerPosition, deployment?: string) => void) {
   const current = revision
   await ready
   if (request.command === 'status')
@@ -149,15 +149,16 @@ async function handle(request: NotesRequest, position?: (fix?: PlayerPosition) =
     if (!cookie || await cookieHash(cookie.value) !== session.notesCookieHash)
       await renew()
     const game = request.game ?? 'botw'
+    const parseGuide = (html: string) => readZeldaNotesPage(html, game, position && (fix => position(fix, readGuideDeployment(html))))
     let snapshot
     try {
-      snapshot = readZeldaNotesPage(await client.readPage(game), game, position)
+      snapshot = parseGuide(await client.readPage(game))
     }
     catch (error) {
       if (errorCode(error) !== 'notes-unavailable')
         throw error
       await renew()
-      snapshot = readZeldaNotesPage(await client.readPage(game), game, position)
+      snapshot = parseGuide(await client.readPage(game))
     }
     if (game === 'totk' && !position) {
       const count = await client.readShrineClears()
@@ -219,7 +220,7 @@ chrome.runtime.onConnect.addListener((port) => {
     started = true
     const { accountId, id } = command.data
     tracking = { accountId, stop }
-    send({ status: 'connecting' })
+    send({ status: 'connecting', version: chrome.runtime.getManifest().version })
     void run(accountId, id).catch(stop)
   })
 
@@ -227,6 +228,7 @@ chrome.runtime.onConnect.addListener((port) => {
     const current = revision
     const key = sessionKey(accountId)
     let diagnostic: string | undefined
+    let deployment: string | undefined
     async function bound() {
       const saved = await chrome.storage.local.get(key)
       const session = saved[key] as AccountSession | undefined
@@ -239,8 +241,9 @@ chrome.runtime.onConnect.addListener((port) => {
         return false
       handlingRequest = true
       try {
-        await handle({ channel: notesChannel, direction: 'request', command: 'read-progress', accountId, game: 'totk', id }, (fix) => {
+        await handle({ channel: notesChannel, direction: 'request', command: 'read-progress', accountId, game: 'totk', id }, (fix, build) => {
           point = fix
+          deployment = build
         })
       }
       finally {
@@ -253,12 +256,11 @@ chrome.runtime.onConnect.addListener((port) => {
     const initial = await snapshot()
     if (signal.aborted)
       return
-    if (!initial)
-      send({ status: 'offline' })
     let last = initial || undefined
     try {
       await streamPlayer({
         signal,
+        deployment,
         bound,
         report(position) {
           last = position

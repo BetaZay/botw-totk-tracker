@@ -9,6 +9,7 @@ export function useNotesPlayer(account: () => string | undefined, active: () => 
   const status = ref<Status>('off')
   const position = shallowRef<PlayerPosition>()
   const diagnostic = ref<string>()
+  const version = ref<string>()
   const enabled = ref(false)
   let id: string | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
@@ -20,6 +21,7 @@ export function useNotesPlayer(account: () => string | undefined, active: () => 
     id = undefined
     position.value = undefined
     diagnostic.value = undefined
+    version.value = undefined
     enabled.value = false
     status.value = 'off'
   }
@@ -41,6 +43,7 @@ export function useNotesPlayer(account: () => string | undefined, active: () => 
       }, 15_000)
     }
     else if (update.status === 'connecting') {
+      version.value = update.version
       timeout = setTimeout(() => {
         status.value = 'offline'
       }, 25_000)
@@ -76,5 +79,5 @@ export function useNotesPlayer(account: () => string | undefined, active: () => 
     window.removeEventListener('pagehide', stop)
     stop()
   })
-  return { position, diagnostic, enabled, status, start, stop }
+  return { position, diagnostic, version, enabled, status, start, stop }
 }
